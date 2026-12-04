@@ -263,6 +263,13 @@ edrak:
       # Renders the console in Arabic (past turns, cards, titles): a smaller model, since Opus-class models on some
       # organisations sit behind a classifier that declines plain business sentences.
       translation-model: ${EDRAK_CONSOLE_TRANSLATION_MODEL:claude-sonnet-5}
+      # A chat is named after its topic, as a chat app names its conversations (the owner, 4 December 2026):
+      # the console's model is asked for a short title from the person's first words, beside the turn; the first
+      # words themselves name it when no model answers. A name the person gave is never replaced. Once at
+      # start-up, up to `backfill` chats held without a name are named from their first words.
+      titles:
+        enabled: ${EDRAK_CONSOLE_CHAT_TITLES:true}
+        backfill: ${EDRAK_CONSOLE_CHAT_TITLES_BACKFILL:200}
       openai:
         base-url: ${EDRAK_OPENAI_BASE_URL:https://api.openai.com/v1}
         api-key: ${OPENAI_API_KEY:}

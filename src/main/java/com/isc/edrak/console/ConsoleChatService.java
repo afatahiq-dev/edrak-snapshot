@@ -216,6 +216,8 @@ public class ConsoleChatService {
     private final ObjectProvider<com.isc.edrak.enrichment.EnrichmentService> enrichment;
     private final Map<String, ConsoleChatSession> sessions = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
+    /** Names a chat after its topic from the person's first words (the owner, 4 December 2026). */
+    private ConsoleChatTitles titles;
     private volatile int port;
 
     public ConsoleChatService(ConsoleChatProperties properties, ObjectProvider<com.isc.edrak.console.model.ConversationModel> model,
@@ -651,6 +653,14 @@ public class ConsoleChatService {
             }
             credentials.revoke(issued, "console chat failed to resume: " + failure.getMessage(), caller);
             throw failure;
+        }
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void titles(ConsoleChatTitles titles) {
+        this.titles = titles;
+        if (titles != null) {
+            titles.sessions(sessions::get);
         }
     }
 
@@ -1903,6 +1913,9 @@ public class ConsoleChatService {
                     "at", statement.at().toString(), "source", sourcePublicId == null ? "" : sourcePublicId));
             syncTurn(session, "h-" + statement.sequence(), TurnRole.HUMAN, caller.function(), caller.subject(),
                     statement.text(), composerOf(session, statement.text()), caller);
+            if (titles != null) {
+                titles.nameSoon(session, statement.text());
+            }
             runTurns(session, emit, caller);
         } catch (AnthropicServiceException failure) {
             log.warn("Console chat {}: model API failure", id, failure);

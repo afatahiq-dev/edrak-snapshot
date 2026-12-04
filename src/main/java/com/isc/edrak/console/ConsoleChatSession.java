@@ -403,8 +403,17 @@ public class ConsoleChatSession {
 
     /** What the person said the chat is for; the conversation's title. */
     /** The person's name for the conversation; changes nothing on the record. */
-    void rename(String purpose) {
+    synchronized void rename(String purpose) {
         this.purpose = purpose == null || purpose.isBlank() ? null : purpose.strip();
+    }
+
+    /** Names the conversation after its topic, unless it already has a name; whether it did. */
+    synchronized boolean nameIfUnnamed(String title) {
+        if (purpose != null || title == null || title.isBlank()) {
+            return false;
+        }
+        purpose = title.strip();
+        return true;
     }
 
     public String getPurpose() {
