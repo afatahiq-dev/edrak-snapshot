@@ -1,0 +1,161 @@
+# EdrakQi: what it is, and how this code is organised
+
+This document is for anyone reading the EdrakQi source without the people who built it. It explains what the system is for, the ideas the code is built around, how the parts fit, and where to start reading.
+
+---
+
+## 1. In one paragraph
+
+EdrakQi is the **experience manufacturer** of ISC, an enterprise that runs a platform of digital capabilities (payments, records, identity, notifications, and so on). EdrakQi listens, through AI agents, to the **pains** people meet in everyday interactions with a service, a merchant or an institution. It identifies which pain is the **core pain**, then designs and governs the **experience** that removes it, built only from capabilities ISC actually provides. It does not build apps itself. It holds the canonical record (pains, experiences, knowledge, decisions, who said what), drives agents to fill in what is missing, asks an external advisor for evidence, and hands a qualified design over to the agent that builds it. Everything it holds is governed: proposed by someone, confirmed by an authority, traceable to its source, and never promoted by itself.
+
+## 2. Why it exists: the charter
+
+The charter is enforced in code (`session/EdrakCharter`) and opens every agent session and console conversation. It has three movements:
+
+> **Empathise → Identify → Remove.**
+> Empathise with the pain in an interaction experience, identify the core pain, and manufacture the optimal experience that removes it, built on ISC's capabilities, according to ISC's vision, within the ISC Constitution.
+
+A feature belongs in EdrakQi only if it moves an experience from core pain towards manufacture: its facets, its services, its transaction patterns, its negotiation, its build. This is the yardstick behind most design decisions in the code.
+
+## 3. The ecosystem: who talks to EdrakQi
+
+EdrakQi is a server. It has no conversational front end of its own for the public. It is reached by:
+
+| Party | Role | How it connects |
+|---|---|---|
+| **Labeeb** | Customer-facing agent. Meets people who feel a pain in an experience (for example over WhatsApp), reveals the pain with evidence, fills in the experience's facets from the user's side, proposes solutions, and **builds** the experience as a mini-app or app. | MCP (Streamable HTTP), its own OAuth client |
+| **Nawaar** | Domain-facing agent. Works with **domain experts** to break a domain (health, food, housing, transport, entertainment, …) into experiences, services and, above all, **transaction patterns**. It keeps the area's pain list. | MCP, its own client |
+| **Helix** | External advisor (an LLM service). Weighs whether a pain is real and core, brings experiences designed elsewhere in the world that remove similar pains, drafts facets, and judges proposed links. Its word is advice with a fixed weight (0.5). Some confirmations are delegated to it by explicit owner rulings, and each is recorded as Helix's judgement. | Outbound HTTP API, one run at a time, with allowances and retries |
+| **LabeebLLM** | ISC's own language model, used by default for EdrakQi's own conversations and drafting. Other providers (Anthropic, OpenAI-compatible) can be selected with approval. | MCP or HTTP |
+| **People** | The Knowledge Office (top authority), domain experts, validators and capability owners. They confirm, reject, merge and decide on the web console. | REST API (`/api/v1`) behind Keycloak/JWT |
+
+The agents propose; people (or Helix, where delegated) confirm. **An agent never signs.**
+
+## 4. The things EdrakQi holds
+
+Every canonical object has a public identifier with a prefix, is **versioned** (a change is a new version, never an overwrite), and moves through a lifecycle, typically `PROPOSED → CONFIRMED`, or `REJECTED`, `WITHDRAWN`, `ARCHIVED`, `MERGED` or `SUPERSEDED`.
+
+| Prefix | Object | What it is |
+|---|---|---|
+| `PAIN-` | Pain | A pain in a person's own words, held as testimony, with the area it belongs to, who felt it and its evidence. Weighed (real? core? how severe?). Pains of the same meaning can be merged by a person. |
+| `EXP-` | Experience | The designed interaction that removes one or more pains. Judged whole only when every **facet** (who, trigger, journey, money flow, trust, disputes, metric, principles, …) is on the record. |
+| `TXP-` | Transaction pattern | The parties, flows and obligations of a transaction (who pays whom, when, against what). Considered the real value of a domain breakdown. |
+| `SVC-` | Service | A service an experience is composed of. |
+| `ASM-` | Assembly | An experience's design in the Experience Assembly Language (EAL): steps, the capabilities each uses, and the gaps. |
+| `SOL-` | Solution | A solution proposed for a pain. |
+| `NEG-` | Negotiation | An experience negotiated between EdrakQi and an agent: offers, counters and agreement. |
+| `KN-` | Knowledge | Governed enterprise knowledge, recalled by agents before deciding. |
+| `PSN-` | Persona | Who the experience serves (bakery owner, restaurant, merchant, …). |
+| `DOM-` | Domain / area | A business area (`fmcg-distribution`, `food-surplus`, …), confirmed before it holds pains. |
+| `CAP-` / `CPS-` | Capability / composition | What ISC can actually do, with an owner and a confirmed state. An experience may rely only on confirmed ISC capabilities, and an unowned gap blocks delivery. |
+| `SUG-` | Suggestion | An idea from Helix (a pain, an experience seen elsewhere, a pattern). Never on the record by itself; an agent takes it to people, and it is cited as `inspiredBy` when someone affirms it. |
+| `DEC-`, `REL-`, `ENR-`, `PRR-`, `KRQ-`, `HYP-`, `CHA-`, `GRT-`, … | Decisions, relationships, Helix enrichments, pain-revelation requests, requests to Nawaar, hypotheses, challenges, access grants | The working objects of the manufacturing line. |
+| `SES-` | Session | One agent relationship (a conversation with Labeeb or Nawaar), with its events, turns and wind-down (active → suspended → closing → closed; a closed session is never reopened). |
+
+Relationships between them form a typed graph (`graph/RelationshipType`): a pain is `FELT_IN` an experience and `REVEALED_BY` its source; a design `REMOVES` a pain; an experience is `COMPOSED_OF` services, `ASSEMBLED_FROM` capabilities, `GOVERNED_BY` principles and `IN_DOMAIN` an area; knowledge `SUPPORTS` or `CONTRADICTS` knowledge; and so on.
+
+## 5. The manufacturing line
+
+The lifecycle the code implements, end to end:
+
+1. **Heard.** Labeeb reports an experience that failed a person. EdrakQi issues a pain-revelation request, and Labeeb files the pain (`propose_pain`) with the person's words as evidence. Intake matches it against the area's pain list. It is either the same pain (testimony is added), a pain not on the list (filed new), or a correction.
+2. **Weighed.** A pain not on the list goes to Helix to be weighed: is it real, is it core, how severe? By owner ruling, a pain weighed real and core is confirmed.
+3. **Linked.** The pain is linked to the experience it is felt in. Links confirm automatically when their evidence holds, or by Helix's judgement.
+4. **Composed.** EdrakQi composes or re-draws an experience design from the confirmed core pains and the ISC capabilities that exist. It asks Nawaar for missing domain kernels and Helix for facet drafts.
+5. **Insisted.** EdrakQi tracks which facets are missing and keeps asking the agents for them. It does not give up on a missing part.
+6. **Criticised.** The Experience Critic checks the design against the ISC Experience Constitution (EOC-001) and reports each violation with its evidence.
+7. **Negotiated.** The experience is negotiated with the agent (`negotiation_*`).
+8. **Gated and handed over.** A readiness gate checks the design: every facet, a confirmed transaction pattern, every capability ISC-confirmed, and every gap owned. When it passes, the design goes to Labeeb as a build request (`build_request`, builder callbacks).
+9. **Delivered and learned.** Build outcomes, episodes and outcome measurements flow back. Learnings are proposed from evidence and never promote themselves.
+
+Many stages have **switches** and run first in **dry-run or shadow mode**: they record what they would have done without changing anything, until the owner switches them on.
+
+## 6. Governance: what keeps it honest
+
+- **Nothing promotes itself.** Every change is a proposal with a proposer, and confirmation is an authority's act. Each object keeps its full version history and provenance (`provenance/`, `trace_provenance`).
+- **Authority.** An authority map says who may confirm what in which area: the Knowledge Office over everything, domain experts over their area's pains and knowledge, and capability owners over capabilities (`aspectauthority/`, `governance/`, `authorityshadow/`). Specific owner rulings delegate some confirmations to Helix.
+- **The Constitution.** EOC-001 (`constitution/`) is a versioned set of principles. Amending it is itself a governed act with notice. The critic enforces it.
+- **Testimony versus reading.** A person's words are evidence. An agent speaking for itself is not. EdrakQi distinguishes the two in every turn it stores.
+- **Classification and clearance.** Records carry a classification (PUBLIC → RESTRICTED). Callers see only what their clearance allows, and data above the managed ceiling is never sent to an external embedding or model service.
+- **Audit.** Every read of people's conversations is recorded. The **Wire** (`wire/`) logs every packet on every channel, and every agent action is in the activity log.
+- **Standing rules** (`standingrule/`) can confirm routine knowledge automatically, per area. They run in dry-run first.
+
+## 7. Memory and recall
+
+- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (V001 to V186 at the time of this snapshot).
+- **A transactional outbox** (`outbox/`) projects changes to:
+  - **Qdrant**, the semantic index: embeddings of knowledge and experiences, used for similarity recall. It is a projection and can be rebuilt from PostgreSQL.
+  - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.
+- **Hybrid recall** (`recall/`) interprets the intent, combines semantic, lexical and graph retrieval, ranks the results, detects conflicts, and answers in a fixed contract. It applies relevance floors calibrated per embedding profile, and it never returns something below the floor just to have an answer.
+- **The perception is frozen.** The embedding profile and recall behaviour are versioned and measured (`geometry/`, `recallvalue/`, `semantic/`), so they don't drift silently.
+- **A separate pain index** (`pain/semantic/`) matches pains said again in other words, in its own Qdrant collection, kept out of recall. It currently runs in shadow: it records what it would have matched without changing intake.
+
+## 8. Interfaces
+
+- **MCP server** (`mcp/`, Spring AI MCP, Streamable HTTP). This is how agents work with EdrakQi. It has 66 tools named `edrak.*`, grouped as follows:
+  - **Relationship:** `relationship_open`, `relationship_resume`, `relationship_sync`, `relationship_close`, `session_events`, `identity`.
+  - **Recall:** `recall`, `recall_experience`, `recall_pains`, `recall_transaction_patterns`, `recall_solutions`, `recall_suggestions`, `find_similar_experiences`.
+  - **Proposal:** `propose_pain`, `propose_experience`, `propose_transaction_pattern`, `propose_service`, `propose_assembly`, `propose_solution`, `propose_knowledge`, `propose_persona`, `propose_learning`, `revise_pain`, `withdraw_proposal`.
+  - **Negotiation and build:** `negotiation_agree`, `negotiation_counter`, `build_request`, `report_build`, `propose_build_outcome`.
+  - **Record:** `record_episode`, `record_answer`, `record_decision`, `trace_provenance`, `critique_experience`, `get_constitution`.
+- **REST API** (`api/`, about 470 OpenAPI paths under `/api/v1`) for the console and people: pains, experiences, reviews, authority, the Wire, agent conversations, reports.
+- **Web console.** A separate front end, written in vanilla JS with no build step, in Arabic (Iraqi dialect) and English. It is not part of this snapshot. People use it to confirm, merge and decide, read agent conversations, and chat with EdrakQi.
+- **Security** (`security/`, `access/`, `accounts/`). People sign in through Keycloak OIDC or console accounts. Agents use OAuth client credentials. Each chat has a scoped agent key, and token exchange is used where configured.
+- **Outbound:** Helix (`enrichment/`), embedding providers (OpenRouter, Cohere, Voyage, Ollama), the builder callback to Labeeb (`buildercallback/`), and object storage (S3-compatible) for source documents (`ingestion/`, `source/`).
+
+## 9. Code map
+
+Everything is under `src/main/java/com/isc/edrak/`: 72 packages and about 1,280 classes. The most important, by concern:
+
+| Concern | Packages |
+|---|---|
+| Pains | `pain`, `pain/semantic` |
+| Experiences and their design | `experience`, `assembly`, `composition`, `component`, `blueprint`, `critic`, `pattern`, `transaction`, `solution`, `persona`, `outcome` |
+| The manufacturing line | `manufacturing`, `directed` (directed sessions and agenda), `negotiation`, `opportunity`, `capabilitygap`, `capabilitycontext`, `buildercallback`, `chain` (evidence chain), `hypothesis`, `challenge` |
+| Agents and sessions | `session`, `mcp`, `channel`, `ecosystem` (registered MCP endpoints), `wire`, `acquisition`, `attention` |
+| Knowledge and memory | `knowledge`, `recall`, `semantic`, `graph`, `outbox`, `consolidation`, `retention`, `episode`, `learning`, `resonance`, `geometry`, `recallvalue` |
+| Governance | `governance`, `constitution`, `aspectauthority`, `authorityshadow`, `standingrule`, `standing`, `review`, `decision`, `provenance`, `withdrawal`, `certification`, `limits` |
+| Helix | `enrichment`, `helixfeedback`, `suggestion` |
+| Domains and profiles | `domain`, `profile`, `names` |
+| Console back end | `console` (chat with EdrakQi, model selection, translation, people's conversations), `api` (REST controllers) |
+| Platform | `security`, `access`, `accounts`, `observability`, `activity`, `common`, `ingestion`, `source` |
+
+## 10. How the project is engineered
+
+- **Stack:** Java 21, Spring Boot 4, Spring AI 2 (MCP server, model clients), PostgreSQL with Flyway, Qdrant, Neo4j, an S3-compatible store and Keycloak, built with Maven (`./mvnw`).
+- **Decisions are written down.** About 140 Architecture Decision Records drive the code, and class comments cite them ("ADR-046 amendment 4", "the owner, 4 December 2026: …"). They are not in this snapshot. The comments carry the reasoning.
+- **Migrations are append-only and numbered.** A change to the schema is always a new migration.
+- **Switches off by default; shadow first.** New behaviour arrives behind a property (`edrak.*`, environment `EDRAK_*`). It often runs in dry-run or shadow first and goes live only on an owner ruling.
+- **Bilingual.** Pains arrive in Arabic (often Iraqi dialect) and English. Matching, titles and prompts respect the person's language.
+- **Tests:** about 3,000 tests in the full repository (not in this snapshot), mostly integration tests against real PostgreSQL, Qdrant and Neo4j containers, with scripted stand-ins for the models.
+- **Writing style in the code:** comments and messages use plain, declarative sentences and say who decided and why. Refusals carry a code and a sentence that tells the caller what to do.
+
+## 11. Where to start reading
+
+1. `session/EdrakCharter.java`: the purpose, as the system states it to every agent.
+2. `mcp/`: the tools agents call. Follow `propose_pain` into `pain/PainIntake.java`, which covers how a pain is heard, matched and weighed.
+3. `experience/` and `assembly/`: what an experience is and how its design is expressed.
+4. `manufacturing/` and `directed/`: how EdrakQi drives agents through the line and insists on missing facets.
+5. `enrichment/`: how Helix is asked and what its answers can and cannot do.
+6. `recall/` and `semantic/`: memory, embeddings and recall.
+7. `governance/` and `constitution/`: who may confirm what, and the principles a design is judged against.
+8. `src/main/resources/application.yml`: every switch, with a comment saying why it exists.
+9. `src/main/resources/db/migration/`: the data model, in the order it grew.
+
+## 12. Glossary
+
+- **Core pain:** the pain whose removal matters most in an experience. It is decided by weighing (Helix, experts) and is never assumed.
+- **Facet:** one required aspect of an experience (actor, trigger, journey, money flow, trust, dispute, metric, principle, …). An experience with missing facets is not complete.
+- **Testimony:** a person's own words, quoted, as evidence. It is distinct from an agent's reading.
+- **Area:** the business domain a pain or experience belongs to.
+- **Kernel:** a domain building block (an experience, service or transaction pattern) that Nawaar supplies from experts.
+- **Gap:** a step of a design that no confirmed ISC capability covers. It must have an owner before delivery.
+- **Shadow / dry run:** a stage that records what it would do without changing anything.
+- **Knowledge Office:** the top human authority for what EdrakQi accepts.
+- **EOC-001:** the ISC Experience Constitution.
+- **EAL:** the Experience Assembly Language in which designs are expressed.
+- **Wire:** the packet log of every channel.
+
+---
+
+*This snapshot contains the server source, its configuration and its database schema. It leaves out tests, the console, documentation, deployment and operations material, and seed data. All credentials come from the environment, and the values in the configuration files are local development defaults.*
