@@ -82,7 +82,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 
 ## 7. Memory and recall
 
-- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (V001 to V186 at the time of this snapshot).
+- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 180 files numbered V001 to V186; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
 - **A transactional outbox** (`outbox/`) projects changes to:
   - **Qdrant**, the semantic index: embeddings of knowledge and experiences, used for similarity recall. It is a projection and can be rebuilt from PostgreSQL.
   - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.
@@ -105,7 +105,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 
 ## 9. Code map
 
-Everything is under `src/main/java/com/isc/edrak/`: 72 packages and about 1,280 classes. The most important, by concern:
+Everything is under `src/main/java/com/isc/edrak/`: 72 packages and 1,284 Java source files. The most important, by concern:
 
 | Concern | Packages |
 |---|---|
@@ -124,7 +124,7 @@ Everything is under `src/main/java/com/isc/edrak/`: 72 packages and about 1,280 
 
 - **Stack:** Java 21, Spring Boot 4, Spring AI 2 (MCP server, model clients), PostgreSQL with Flyway, Qdrant, Neo4j, an S3-compatible store and Keycloak, built with Maven (`./mvnw`).
 - **Decisions are written down.** About 140 Architecture Decision Records drive the code, and class comments cite them ("ADR-046 amendment 4", "the owner, 4 December 2026: …"). They are not in this snapshot. The comments carry the reasoning.
-- **Migrations are append-only and numbered.** A change to the schema is always a new migration.
+- **Migrations are append-only and numbered.** A change to the schema is always a new migration, numbered above the highest one applied in production. `outOfOrder` is off except in the `local` profile, so a migration numbered below the highest applied one fails startup validation ("Detected resolved migration not applied") and the service does not start; it is never skipped silently. Gaps in the numbering are harmless.
 - **Switches off by default; shadow first.** New behaviour arrives behind a property (`edrak.*`, environment `EDRAK_*`). It often runs in dry-run or shadow first and goes live only on an owner ruling.
 - **Bilingual.** Pains arrive in Arabic (often Iraqi dialect) and English. Matching, titles and prompts respect the person's language.
 - **Tests:** about 3,000 tests in the full repository (not in this snapshot), mostly integration tests against real PostgreSQL, Qdrant and Neo4j containers, with scripted stand-ins for the models.
