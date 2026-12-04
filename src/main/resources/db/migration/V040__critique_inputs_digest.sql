@@ -1,0 +1,13 @@
+-- What a critique was computed from, so it can be reused until that changes.
+--
+-- A critique is a pure function of four things: the experience's version, the
+-- assembly's version, the Constitution's confirmed principles, and the
+-- decisions confirmed for the experience. The first two were already recorded
+-- and matched before reuse; the last two were not, so reuse was bounded by a
+-- ten-minute clock instead — and an experience nobody had touched in a week
+-- still cost three and a half seconds of graph queries on every reading.
+--
+-- With the other two inputs digested here, a critique is reused whenever all
+-- four are unchanged, and recomputed the moment any of them is. Rows written
+-- before this column exists have no digest and are simply never reused.
+ALTER TABLE critique ADD COLUMN inputs_digest VARCHAR(64);

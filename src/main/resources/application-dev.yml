@@ -1,0 +1,10 @@
+# Development profile: a shared development instance that is not a laptop.
+#
+# Only what a development instance needs that production must not have. Today
+# that is one setting: a business agent may drive directed sessions before it
+# is certified (ADR-058), so the instance keeps working while Nawaar is being
+# built. Every session opened that way carries certified: false, on its record
+# and in the console. Production profiles keep the default (true).
+edrak:
+  directed:
+    require-certification: ${EDRAK_DIRECTED_REQUIRE_CERTIFICATION:false}

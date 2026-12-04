@@ -1,0 +1,488 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.1.1</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.isc</groupId>
+    <artifactId>edrak</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <name>edrak</name>
+    <description>Edrak: cognitive knowledge memory and experience repository for the MCP Agent Hub.</description>
+
+    <properties>
+        <java.version>21</java.version>
+        <spring-ai.version>2.0.1</spring-ai.version>
+        <anthropic-java.version>2.62.0</anthropic-java.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
+        <aws-sdk.version>2.54.13</aws-sdk.version>
+        <tika.version>4.0.0</tika.version>
+        <!-- Matched to the Qdrant server version pinned in docker-compose. -->
+        <qdrant.version>1.19.0</qdrant.version>
+        <camel.version>4.18.2</camel.version>
+        <pekko.version>1.1.3</pekko.version>
+        <springdoc.version>2.8.6</springdoc.version>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- Reserved for M3/M5: Qdrant vector store and MCP server starters. -->
+            <!-- Object storage for source artifacts (M2, specification section 7). -->
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws-sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+
+            <!-- Boot 4.1 no longer manages Testcontainers versions. -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- Boot 4 moved Flyway auto-configuration into its own module:
+             flyway-core on its own no longer wires the migration run. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.tika</groupId>
+            <artifactId>tika-core</artifactId>
+            <version>${tika.version}</version>
+        </dependency>
+        <!--
+          Only the parser modules Edrak actually needs, rather than the standard
+          aggregate package. Uploaded documents are untrusted input (section 17)
+          and every additional parser is additional attack surface. Plain text,
+          Markdown, CSV and JSON are read directly and need no Tika parser.
+
+          SEC-PARSER-001 (closed 2026-09-12): the Microsoft module transitively
+          pulled in the HTML, XML, mail and text parser modules. jdeps shows
+          which of its classes need them, and none is a format Edrak accepts:
+            html-module   -> OutlookExtractor (.msg), PSTMailItemParser (.pst),
+                             ChmParser (.chm), JackcessExtractor (.mdb)
+            mail-commons  -> OutlookExtractor (.msg)
+            xml-module    -> AbstractXML2003Parser (Word/Excel 2003 XML)
+            text-module   -> nothing by class reference (service-loaded only)
+          They are excluded here, and TikaParserSurfaceTest turns the build red
+          if any of them returns. Two transitive modules are kept on purpose:
+            zip-commons   -> OPCPackageDetector, which is how a .docx/.xlsx is
+                             detected as its OOXML type rather than as a zip —
+                             the allow-list gate depends on that detection
+            xmp-commons   -> PDF metadata, needed by the PDF module
+        -->
+        <dependency>
+            <groupId>org.apache.tika</groupId>
+            <artifactId>tika-parser-pdf-module</artifactId>
+            <version>${tika.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.tika</groupId>
+            <artifactId>tika-parser-microsoft-module</artifactId>
+            <version>${tika.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.apache.tika</groupId>
+                    <artifactId>tika-parser-html-module</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.apache.tika</groupId>
+                    <artifactId>tika-parser-xml-module</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.apache.tika</groupId>
+                    <artifactId>tika-parser-mail-commons</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.apache.tika</groupId>
+                    <artifactId>tika-parser-text-module</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!--
+          Cognitive graph (M6, specification sections 3 and 10). Spring Data
+          Neo4j brings the driver and Neo4jClient; Edrak uses the client to run
+          Cypher directly rather than mapping entities, because the graph is a
+          projection of PostgreSQL and not a second domain model (ADR-001).
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-neo4j</artifactId>
+        </dependency>
+
+        <!--
+          MCP server (M5, specification section 16). Streamable HTTP over WebMVC
+          per section 16.1; Spring AI 2.0.1 is built against Spring Boot 4.1 and
+          Framework 7, which is what this service runs.
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+        </dependency>
+
+        <!--
+          ARP-001 v1.1 WP2: the relationship's delivery layer. Routing is
+          expressed as Camel routes (ingress, channel choice, dead-letter) and
+          per-session ordered delivery as supervised actors — the owner's
+          standing preference for how integration and concurrency are written.
+          Apache Pekko is the Apache-licensed continuation of the Akka actor
+          API (Akka itself is BSL from 2.7); the code is the Akka Typed model.
+        -->
+        <dependency>
+            <groupId>org.apache.camel.springboot</groupId>
+            <artifactId>camel-spring-boot-starter</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.camel.springboot</groupId>
+            <artifactId>camel-direct-starter</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.camel.springboot</groupId>
+            <artifactId>camel-seda-starter</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.camel.springboot</groupId>
+            <artifactId>camel-bean-starter</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.camel.springboot</groupId>
+            <artifactId>camel-timer-starter</artifactId>
+            <version>${camel.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-actor-typed_2.13</artifactId>
+            <version>${pekko.version}</version>
+        </dependency>
+        <!-- The actor test kit: probes and a controlled scheduler, so an actor's
+             behaviour is asserted rather than timed. Test scope only. -->
+        <dependency>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-actor-testkit-typed_2.13</artifactId>
+            <version>${pekko.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.pekko</groupId>
+            <artifactId>pekko-slf4j_2.13</artifactId>
+            <version>${pekko.version}</version>
+        </dependency>
+
+        <!--
+          The console's agent chat (ADR-035 channel 1, in the browser): Claude
+          drives EdrakQi's own MCP tools as a distinct agent identity. The
+          official SDK, pinned; active only where edrak.console.chat is enabled
+          and an API key is present, so a deployment without either carries the
+          class files and nothing else.
+        -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>${anthropic-java.version}</version>
+        </dependency>
+
+        <!--
+            The OpenAPI specification section 27 requires as a repository
+            deliverable. The -api starter only: the Swagger UI is a second
+            unauthenticated surface this service has no use for, and section 17's
+            posture is that nothing bypasses canonical authorization.
+
+            The runtime endpoint ships DISABLED (edrak.openapi.enabled). None of
+            the three security filter chains matches /v3/api-docs, so an enabled
+            endpoint would publish a description of every admin route without a
+            token. The document is generated into docs/api/openapi.json by a
+            test instead, which is what section 27 actually asks for — a
+            deliverable in the repository, not a live endpoint.
+        -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <!--
+            The embedding port's Spring AI side (CC-9, ADR-019). This is the
+            model abstraction only — org.springframework.ai.embedding — and
+            deliberately not a provider starter: section 3 makes pinning a
+            provider subject to enterprise approval, so the multilingual model
+            is something a deployment adds to the classpath, not something this
+            file decides. It arrives transitively with the MCP server starter;
+            declared here because SpringAiEmbeddingModel compiles against it,
+            and a transitive dependency that a change to the MCP starter could
+            remove is not one to build a port on.
+        -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-model</artifactId>
+        </dependency>
+
+        <!-- Semantic projection (M3). The official client, version-matched to
+             the server, rather than a vector-store abstraction: section 9.2
+             specifies an exact payload schema and section 9.3 exact payload
+             indexes, and both need direct control of the collection. -->
+        <dependency>
+            <groupId>io.qdrant</groupId>
+            <artifactId>client</artifactId>
+            <version>${qdrant.version}</version>
+        </dependency>
+
+        <!--
+            The scrape endpoint. management.endpoints.web.exposure.include has
+            listed 'prometheus' since M1 and it answered 404 the whole time,
+            because exposing an endpoint does not create one: the registry has
+            to be on the classpath. Section 25 asks for projection lag to be
+            "exposed as a metric", which it was — to anything that could read
+            /actuator/metrics, and to no dashboard in the usual sense.
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-otel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-exporter-otlp</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Boot 4 splits test auto-configuration per technology: MockMvc
+             support is no longer part of spring-boot-starter-test. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!--
+          Object storage for the integration tests. LocalStack rather than
+          MinIO since 2026-10-01: MinIO made their images private, so
+          minio/minio can no longer be pulled anonymously from Docker Hub or
+          quay.io at any tag. Every CI run had been failing on it since at
+          least 30 September while local runs stayed green on a cached copy.
+          LocalStack's S3 is a real implementation rather than a stub, which is
+          what section 20 asks for.
+        -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>localstack</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>qdrant</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>neo4j</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <!--
+      A1 candidate profiles (Architect Team final directive, 2026-09-11: the
+      provider-specific adapter work required to execute the four candidates is
+      the one engineering item open while A1 is).
+
+      Each profile puts one provider's Spring AI starter on the classpath and
+      nothing else. None is active by default, so the ordinary build, the test
+      suite and every deployment that does not name a profile keep exactly the
+      classpath they had — Edrak is under a change freeze on every path except
+      the one being qualified. The model, its dimension and its query and
+      document semantics are declared in edrak.semantic.embedding.*; credentials
+      belong to the starter's own properties and the environment, never here.
+      See docs/runbooks/a1-candidate-run.md.
+
+      Cohere Embed v4.0 and Voyage voyage-4-large carry input_type as an API
+      parameter and need an InputTypeSupport bean beside their starter. Their
+      profiles are added once the route is decided with the residency and
+      security read: Spring AI 2.0.1 reaches Cohere through Bedrock and has no
+      Voyage module, so each is a decision before it is a dependency.
+    -->
+    <profiles>
+        <profile>
+            <id>a1-openai</id>
+            <!-- text-embedding-3-large: symmetric, no input type. -->
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.ai</groupId>
+                    <artifactId>spring-ai-starter-model-openai</artifactId>
+                </dependency>
+            </dependencies>
+        </profile>
+        <profile>
+            <id>a1-ollama</id>
+            <!-- BAAI BGE-M3, self-hosted behind Ollama: symmetric, no input type. -->
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.ai</groupId>
+                    <artifactId>spring-ai-starter-model-ollama</artifactId>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
+
+    <build>
+        <!--
+            The two resource entries spring-boot-starter-parent declares
+            (application*.yml filtered, everything else copied as is), restated
+            because declaring any <resources> replaces the parent's list, plus
+            the console.
+
+            The console is its own project at the top-level console/ and has no
+            build step (docs/console/decoupling-contract.md). It is copied into
+            the jar as static/console/, so EdrakQi serves it at /console/ when
+            edrak.console.enabled=true, exactly as it served the old one.
+            dev/screenshots/ is documentation, not something a browser loads.
+            dev/mock-api.js and its fixtures ship: mock mode answers only on
+            localhost (config.js), so it is inert anywhere else.
+        -->
+        <resources>
+            <resource>
+                <directory>${basedir}/src/main/resources</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>**/application*.yml</include>
+                    <include>**/application*.yaml</include>
+                    <include>**/application*.properties</include>
+                </includes>
+            </resource>
+            <resource>
+                <directory>${basedir}/src/main/resources</directory>
+                <excludes>
+                    <exclude>**/application*.yml</exclude>
+                    <exclude>**/application*.yaml</exclude>
+                    <exclude>**/application*.properties</exclude>
+                </excludes>
+            </resource>
+            <resource>
+                <directory>${basedir}/console</directory>
+                <targetPath>static/console</targetPath>
+                <excludes>
+                    <exclude>dev/screenshots/**</exclude>
+                </excludes>
+            </resource>
+        </resources>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!--
+                        A fixed order, because the default is the filesystem's
+                        and that differs between a developer's machine and the
+                        CI runner. The suite shares one database, so order
+                        decides what a test finds already there: two order
+                        dependencies passed locally for weeks and failed on the
+                        first CI run. A failure that cannot be reproduced where
+                        it is fixed is the expensive kind.
+
+                        Alphabetical rather than random: a reproducible order
+                        makes an order dependency a bug someone can chase, and
+                        a random one makes it a flake someone reruns.
+                    -->
+                    <runOrder>alphabetical</runOrder>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

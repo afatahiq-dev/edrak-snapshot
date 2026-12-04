@@ -1,0 +1,11 @@
+-- ADR-064: a session's context package is not a catalogue, and a resume does
+-- not re-send it unchanged.
+--
+-- SES-00000660 (10-15 October 2026): a 10-domain relationship_open answered
+-- with 182 KB, and each of 240 resumes re-sent the same package, ~48 MB in
+-- all, 91% of every byte the session moved. The package now carries a
+-- context_version; this column records the version the session last handed
+-- its agent, so a resume answers "unchanged" even when the agent does not
+-- echo the version back. NULL (every session opened before this) means
+-- "never delivered under a version", so the first resume sends it once.
+alter table agent_session add column delivered_context_version varchar(64);

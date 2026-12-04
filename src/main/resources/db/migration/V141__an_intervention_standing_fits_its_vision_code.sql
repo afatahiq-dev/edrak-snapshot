@@ -1,0 +1,12 @@
+-- Edrak V141: an intervention's standing fits the vision statement it names (owner, 1 November 2026: "fix both").
+--
+-- EdrakQi's ask for what a vision statement needs (FacetInsistence, vision statements §6, since 19 October) records
+-- its standing as "VISION <code> v<n>", the §6.2 duplicate key, in agent_session_event.governance_state, which held 32
+-- characters. Three of the five confirmed vision statements have codes long enough to overflow it:
+-- "VISION vis-all-person-owns-their-data v1" is 40, vis-all-exchange-of-value 35, vis-all-isc-capabilities 34. Every
+-- such ask failed, and it failed inside the insistence's transaction, so the MISSING_FACETS notice raised beside it
+-- was lost too: on production, five times between 20:44 and 20:52 UTC on 1 November in Nawaar's SES-00001239 and
+-- SES-00001240 ("the missing facets of EXP-00000068 were not named: value too long for type character varying(32)"),
+-- and none of the three standings was ever stored. The code is the principle's own (up to 64), so the column widens
+-- to what a standing can hold rather than the codes being cut.
+ALTER TABLE agent_session_event ALTER COLUMN governance_state TYPE VARCHAR(160);

@@ -1,0 +1,64 @@
+# Local development profile.
+#
+# Uses a symmetric (HMAC) JWT decoder so a developer can mint a test token
+# without standing up the enterprise OIDC provider. This profile must never be
+# enabled outside local development; production uses issuer-uri discovery.
+spring:
+  datasource:
+    password: ${POSTGRES_PASSWORD:edrak-local}
+    hikari:
+      # A reading request holds its read transaction's connection and takes a
+      # second one for the REQUIRES_NEW audit row, so the pool must exceed the
+      # request threads that can hold one or it deadlocks at concurrency >=
+      # pool size (found under load 2026-09-15; deploy/.env.example carries
+      # the same sizing for production). Pilot value, on the laptop.
+      maximum-pool-size: ${SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE:60}
+  flyway:
+    # Adds the Sprint 1 seed fixture. Deployed environments keep the default
+    # location list and never see db/seed.
+    locations: classpath:db/migration,classpath:db/seed
+    # The seeds are numbered 9xx, so every schema migration added after a
+    # local database was first seeded is "out of order" relative to them.
+    # Local only: a deployed environment never has the seeds and keeps
+    # Flyway's strict ordering.
+    out-of-order: true
+
+server:
+  tomcat:
+    threads:
+      max: ${SERVER_TOMCAT_THREADS_MAX:50}
+
+edrak:
+  console:
+    # The ingestion console at http://localhost:8090/console/. On for local
+    # development and off everywhere else by default: it is a client, not a
+    # privilege, but it is still a surface and a deployed environment should
+    # have to ask for it rather than inherit it.
+    enabled: true
+    chat:
+      # On locally; active only when ANTHROPIC_API_KEY is in the environment
+      # (source scripts/dev-secrets.sh). Every message goes to Anthropic's API:
+      # local development only, same acceptance as the Voyage profile.
+      enabled: true
+  security:
+    local-jwt:
+      enabled: true
+      # Development-only shared secret. Not a credential of any real system.
+      secret: ${EDRAK_LOCAL_JWT_SECRET:edrak-local-development-signing-secret-32b}
+  storage:
+    # MinIO stands in for the enterprise S3-compatible store locally.
+    # scripts/dev-up.sh starts it and creates the bucket.
+    endpoint: ${EDRAK_S3_ENDPOINT:http://localhost:9000}
+    access-key: ${EDRAK_S3_ACCESS_KEY:edrak-local}
+    secret-key: ${EDRAK_S3_SECRET_KEY:edrak-local-secret}
+    path-style: true
+  directed:
+    # ADR-058: a development instance (EdrakDev runs this profile) admits an
+    # uncertified business agent; every session says certified: false. An
+    # environment that sets EDRAK_DIRECTED_REQUIRE_CERTIFICATION decides itself.
+    require-certification: ${EDRAK_DIRECTED_REQUIRE_CERTIFICATION:false}
+
+logging:
+  level:
+    org.flywaydb: INFO
+    com.isc.edrak: DEBUG

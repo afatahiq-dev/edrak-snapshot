@@ -1,0 +1,1500 @@
+# Edrak service configuration (specification section 28).
+spring:
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          # Static console files: revalidate every time (a deploy must show at once), 304 when unchanged.
+          no-cache: true
+        use-last-modified: true
+  application:
+    name: edrak
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:edrak}
+    username: ${POSTGRES_USER:edrak}
+    password: ${POSTGRES_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema. Hibernate must never generate or alter it.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${OIDC_ISSUER_URI:}
+
+  neo4j:
+    uri: ${NEO4J_URI:bolt://${NEO4J_HOST:localhost}:${NEO4J_BOLT_PORT:7687}}
+    authentication:
+      username: ${NEO4J_USER:neo4j}
+      password: ${NEO4J_PASSWORD:edrak-local}
+
+  servlet:
+    multipart:
+      # Aligned with edrak.ingestion.max-size below: the container limit must
+      # not reject an upload the pipeline would have accepted and audited.
+      max-file-size: 25MB
+      max-request-size: 30MB
+
+  ai:
+    mcp:
+      server:
+        # Section 16.1: Streamable HTTP for Hub-to-Edrak network deployment.
+        enabled: ${EDRAK_MCP_ENABLED:true}
+        protocol: STREAMABLE
+        type: SYNC
+        name: edrak
+        version: 0.1.0
+        # What every client reads on connect: the capability's self-description
+        # in the Factory's form (docs/capability/edrakqi-capability-profile.md).
+        instructions: >-
+          EdrakQi is ISC's experience manufacturer, and it governs how
+          experiences are manufactured. Its charter: it exists for one reason —
+          to empathise with the pain people meet in an interaction experience,
+          identify its core, and manufacture the optimal experience that removes
+          it, built on the capabilities ISC provides, according to ISC's vision
+          and within the ISC Constitution. It knows how to manufacture an
+          experience because the facets of an experience are defined, and it
+          insists on every facet still missing until the record answers it.
+          Each agent has its specialisation. Domain experts are Nawaar's:
+          Nawaar drives them to break their domains (health, food, housing,
+          transportation, entertainment, …) into experiences, services and
+          transaction patterns — the transaction patterns are the real value —
+          and to name the pains those experiences carry. Labeeb faces the people
+          who meet a pain in a certain experience and want it solved; EdrakQi
+          delegates it to dive with them to fulfil that experience's facets and
+          to bring the pain and the solution it proposes. A pain Labeeb brings is
+          matched against the pains Nawaar's experts identified; when it is not
+          among them, EdrakQi asks external agents such as Helix to weigh its
+          importance and whether it is a real pain and a core one. Through those
+          channels EdrakQi also brings in similar experiences from around the
+          world, defines transaction patterns, builds experiences, and
+          negotiates them with Labeeb and Nawaar. Every conversation with it, here over MCP or
+          on its console, moves through empathise → identify → remove; the
+          experience is the kernel and building block of everything it holds.
+          The pain may be in an experience ISC already gives, or in the
+          absence of one; it connects experiences (parts, extensions, merges)
+          so that cognition rises above any single one.
+          Ask it what the institution knows, has experienced, has decided and
+          does not yet know; it answers with authority and evidence, in Arabic or English,
+          or says honestly that ISC does not know. Open a relationship session
+          (edrak.relationship_open) before acting for ISC and keep it: the
+          domain context arrives on open and on every governed change, and
+          EdrakQi speaks first when governed state bears on what you do.
+          Recall before deciding. Everything returned carries a canonical
+          identity, a version, its governance state and the evidence behind
+          it; nothing returned is outside the calling identity's authorization.
+          It governs the manufacture. Proposals are not truth: knowledge
+          becomes authoritative, and an experience is handed to be built, only
+          when a human holding authority confirms it — no agent credential carries
+          that scope. Not a system of record, not a document store, not a
+          general assistant; in production profile P1 no document is ingested.
+          What EdrakQi expects of you: be who your credential says you are;
+          bring evidence (a person's words, a record with its identity), never
+          conclusions; file under an area of ISC's work and never define one;
+          answer its interventions, and carry its insistence on what an
+          experience is missing to the people you face until they answer it;
+          carry its identifiers and states with anything you take from it. Of
+          Labeeb - ISC's customer observer and main feeder, the customer-facing
+          agent and the enterprise's raw repository - it expects the dive with
+          the people who meet a pain in an experience to fulfil its facets, the
+          pain observed and the solution proposed, the words and the records with
+          their provenance, a fetch for every demand it addresses, and its own
+          memory kept its own. Of Nawaar it expects the domain experts' domains
+          broken into experiences, services, transaction patterns and the pains
+          they carry, in the experts' words. The full statement travels as edrakqiIdentity.expectations on
+          relationship_open.
+        streamable-http:
+          mcp-endpoint: /mcp
+          # A ping on every MCP session at this interval. A half-open listening
+          # stream takes writes into socket buffers until one fails; the ping is
+          # the write that fails, McpSessionFilter marks the stream dead, and a
+          # push stops counting as sent (17 October 2026). The library allows no
+          # "off" (null is refused); a long interval is the way to quieten it.
+          keep-alive-interval: ${EDRAK_MCP_KEEP_ALIVE:PT30S}
+
+server:
+  port: ${SERVER_PORT:8090}
+  # Behind the TLS terminator (nginx on staging, the gateway later) the app sees
+  # http; without honouring X-Forwarded-Proto/Host every redirect it issues is
+  # built as http://… and fails. FRAMEWORK applies Spring's ForwardedHeaderFilter.
+  forward-headers-strategy: ${SERVER_FORWARD_HEADERS_STRATEGY:framework}
+  # The console is ~440 KB of unminified text; compressed it is a quarter of that, and the
+  # browser revalidates rather than re-downloads on the next visit (ETags on static files).
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,text/javascript,application/javascript,application/json,text/plain
+    min-response-size: 2048
+
+management:
+  health:
+    # Section 19: "A degraded Qdrant/Neo4j must not corrupt canonical data;
+    # Edrak should signal degraded recall mode." A projection store being down
+    # is degraded discovery, not an unhealthy service - canonical memory still
+    # answers every direct question. Letting Neo4j drag the aggregate to DOWN
+    # would take Edrak out of a load balancer over a store it can run without.
+    # Graph availability is reported by the projection consistency endpoint.
+    neo4j:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        # "cognitive" answers a question health deliberately does not: whether
+        # discovery works, as opposed to whether the process is serving. It is
+        # separate because /actuator/health is the readiness probe, and an empty
+        # derived index must not take an instance out of rotation - the same
+        # ruling this file already makes for Neo4j below.
+        include: health,info,metrics,prometheus,cognitive
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when-authorized
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLE_RATE:1.0}
+  otlp:
+    tracing:
+      endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${OTLP_EXPORT_ENABLED:false}
+
+# The OpenAPI document is a section 27 repository deliverable, generated into
+# docs/api/openapi.json by OpenApiDocumentTest and reviewed there.
+#
+# The live endpoints are OFF by default, deliberately. None of the three
+# security filter chains matches /v3/api-docs — they match /api/**, /mcp/** and
+# /actuator/** — so an enabled endpoint publishes a description of every admin
+# route, its parameters and its shapes, to anyone who asks. Section 17's posture
+# is that nothing bypasses canonical authorization; a schema is not knowledge,
+# but it is a map of where the knowledge is. A deployment that wants the
+# endpoint must enable it and put something in front of it.
+springdoc:
+  api-docs:
+    enabled: ${EDRAK_OPENAPI_ENABLED:false}
+  # No Swagger UI in any environment: a second unauthenticated surface with no
+  # use here, and one more thing to keep patched.
+  swagger-ui:
+    enabled: false
+
+edrak:
+  audit:
+    read-writer:
+      # Read-audit rows are written by one supervised actor on a connection of
+      # its own (taken at start, kept), asked synchronously: the read is audited
+      # before it is served, and a reader never waits for a second pooled
+      # connection while holding its first — the 2026-09-15 deadlock. `false`
+      # restores the REQUIRES_NEW path (two pooled connections per read).
+      enabled: ${EDRAK_AUDIT_READ_WRITER_ENABLED:true}
+      timeout: 5s
+  # ARP-001 v1.2 §0.1 (ruling R6): the deployment's production profile —
+  # P1 (conversational institutional cognition: no document ingestion, no
+  # semantic interventions, no capability negotiation), P2 (P1 + a
+  # comprehension candidate selected after C1, semantic interventions under
+  # the §6.3 gate), P3 (not yet buildable). Empty = development, unconstrained.
+  # ProductionProfileGuard refuses a configuration that contradicts the
+  # profile; the self-definition reports it to every agent.
+  production-profile: ${EDRAK_PRODUCTION_PROFILE:}
+  # One person across channels (ADR-049 amendment 2): a person's WhatsApp number linked to their account, kept
+  # only as a keyed hash, and access requested by Labeeb or Nawaar granted by a person. Off without a handle secret
+  # of at least 32 bytes; account provisioning off until EdrakQi's Keycloak client (edrak-accounts) is configured.
+  channel:
+    handle-secret: ${EDRAK_CHANNEL_HANDLE_SECRET:}
+    console-url: ${EDRAK_CONSOLE_PUBLIC_URL:}
+    keycloak:
+      base-url: ${EDRAK_ACCOUNTS_KEYCLOAK_URL:}
+      realm: ${EDRAK_ACCOUNTS_KEYCLOAK_REALM:}
+      client-id: ${EDRAK_ACCOUNTS_KEYCLOAK_CLIENT_ID:edrak-accounts}
+      client-secret: ${EDRAK_ACCOUNTS_KEYCLOAK_CLIENT_SECRET:}
+  # Continuity across channels at the opening (ADR-091; owner, 28 October 2026): when Labeeb or Nawaar relays a
+  # linked person, the sync carries what that person started elsewhere and left open (newest first, at most `most`),
+  # audited, and RESUME_INITIATION once per item; never the open. Only the person's own items, within the ceiling.
+  continuity:
+    enabled: ${EDRAK_CONTINUITY_ENABLED:true}
+    most: ${EDRAK_CONTINUITY_MOST:5}
+  console:
+    # The ingestion console at /console/. Off by default: a UI is a new
+    # externally reachable surface and must be asked for, not inherited from an
+    # upgrade. It serves static assets only — every call it makes is
+    # authenticated and authorized exactly like any other API caller, so it
+    # grants no access a token does not already carry.
+    enabled: false
+    # Console accounts (ADR-051): people a super admin (edrak.admin) lets in by
+    # username and password, or by a Google account on the allowed list. Off
+    # unless asked for; needs its own signing secret, never the local JWT one.
+    accounts:
+      enabled: ${EDRAK_CONSOLE_ACCOUNTS_ENABLED:false}
+      signing-secret: ${EDRAK_CONSOLE_ACCOUNT_SECRET:}
+      token-hours: 8
+      min-password-length: 12
+      max-failed-attempts: 5
+      lock-minutes: 15
+      google:
+        client-id: ${EDRAK_GOOGLE_CLIENT_ID:}
+    # Origins of a console hosted somewhere other than EdrakQi itself, comma-separated
+    # (https://console.isc.example). Empty means no CORS at all. When set, /api/** answers
+    # exactly these origins: bearer tokens only, never cookies or credentials.
+    # allowed-origins: ${EDRAK_CONSOLE_ALLOWED_ORIGINS:}
+    chat:
+      # The console's agent chat (ADR-035 channel 1, in the browser): Claude
+      # driving EdrakQi's own MCP tools under a per-chat agent key. Off by
+      # default, and inert without an API key even when on. The key comes from
+      # the environment only — never from a file in the tree.
+      enabled: false
+      # Who writes ISC's conversations. The owner's direction of 25 September:
+      # all conversational traffic goes to LabeebLLM — ISC's own enterprise and
+      # its capability authority — and stays there. Another provider (anthropic,
+      # openai, a chat-completions gateway) may be picked on demand and only on
+      # the Knowledge Office's approval, which the console enforces. A switch
+      # never touches a stored conversation: the transcript's shape is the same
+      # whoever wrote it.
+      provider: ${EDRAK_CONSOLE_CHAT_PROVIDER:labeeb}
+      api-key: ${ANTHROPIC_API_KEY:}
+      model: ${EDRAK_CONSOLE_CHAT_MODEL:claude-opus-5}
+      effort: ${EDRAK_CONSOLE_CHAT_EFFORT:high}
+      # Renders the console in Arabic (past turns, cards, titles): a smaller model, since Opus-class models on some
+      # organisations sit behind a classifier that declines plain business sentences.
+      translation-model: ${EDRAK_CONSOLE_TRANSLATION_MODEL:claude-sonnet-5}
+      openai:
+        base-url: ${EDRAK_OPENAI_BASE_URL:https://api.openai.com/v1}
+        api-key: ${OPENAI_API_KEY:}
+        model: ${EDRAK_OPENAI_MODEL:gpt-5}
+        reasoning: ${EDRAK_OPENAI_REASONING:true}
+      # LabeebLLM — ISC's own model (ADR-048 stage 3). It is an MCP server, not an HTTP
+      # API, so it is reached through an endpoint already registered on the MCPs page,
+      # under the credential kept there; there is no key to put in the environment.
+      # Off unless an endpoint is named: with this blank the provider is not offered at
+      # all and nothing about a deployment changes. To turn it on, register the endpoint,
+      # allow generate_text on it, then set the endpoint id here and
+      # EDRAK_CONSOLE_CHAT_PROVIDER=labeeb (or switch on the console).
+      labeeb:
+        # The enterprise, by the name it is registered under on the MCPs page —
+        # a name works in every environment, where an id is different in each.
+        # Resolved when it is first used, so registering it after EdrakQi is
+        # already running needs no restart.
+        endpoint: ${EDRAK_LABEEB_ENDPOINT:LabeebLLM}
+        tool: ${EDRAK_LABEEB_TOOL:generate_text}
+        # Blank leaves the language to the instruction; ar-IQ forces Iraqi Arabic on every turn.
+        language: ${EDRAK_LABEEB_LANGUAGE:}
+        # What the record calls the model behind the endpoint. The endpoint does not
+        # report one per call, so this is always recorded as gateway-declared.
+        model: ${EDRAK_LABEEB_MODEL:LabeebLLM}
+      max-tokens: 16000
+      max-tool-rounds: 25
+      key-ttl: 8h
+      # The context budget: what the model is handed each turn. Old thinking is
+      # never re-sent; tool results are trimmed once the turn is over; the whole
+      # prefix is cached (Anthropic prompt caching, a breakpoint on the last
+      # message); and past the budget the older part of the conversation is
+      # folded into a structured state - pain, outcome, experience, capabilities,
+      # what must be true, unknowns, proposals, demands - and archived, so the
+      # model works from a focused window, not a transcript.
+      context:
+        tool-result-max-chars: ${EDRAK_CONSOLE_CHAT_TOOL_RESULT_MAX_CHARS:6000}
+        fold-after-tokens: ${EDRAK_CONSOLE_CHAT_FOLD_AFTER_TOKENS:40000}
+        keep-recent-turns: ${EDRAK_CONSOLE_CHAT_KEEP_RECENT_TURNS:6}
+      # Deployed environments (an enterprise IdP is the issuer): the chat's
+      # agent token comes from the IdP by RFC 8693 token exchange of the
+      # person's own bearer, through a confidential chat client whose claims
+      # name the agent and the person it acts for (agent_id, agent_class
+      # HUMAN_MEDIATED_AGENT, acting_for) and whose scopes are read + propose.
+      # Unset, the chat mints local keys — development only.
+      exchange:
+        token-url: ${EDRAK_CONSOLE_CHAT_EXCHANGE_TOKEN_URL:}
+        client-id: ${EDRAK_CONSOLE_CHAT_EXCHANGE_CLIENT_ID:}
+        client-secret: ${EDRAK_CONSOLE_CHAT_EXCHANGE_CLIENT_SECRET:}
+
+    # ECD-001 §4: the agent id that build requests are addressed to — the builder that faces the business
+    # (Labeeb). Matched case-insensitively against the agent id of the sessions it opens.
+    builder-agent: ${EDRAK_BUILDER_AGENT:labeeb}
+    mcps:
+      # Foreign MCPs (Labeeb, capabilities) EdrakQi may consult from a conversation keep their bearer sealed
+      # under this key: base64 of 32 bytes, from the environment only. Empty = credentials cannot be kept.
+      secrets-key: ${EDRAK_MCP_SECRETS_KEY:}
+      # Development and tests only: allow registering this very process (loopback) as an MCP.
+      allow-loopback: false
+
+  ingestion:
+    max-size: 25MB
+    # An allowlist (section 8, "Validate type/security"). Adding a type here
+    # means accepting its parser as attack surface for untrusted uploads.
+    accepted-types:
+      - application/pdf
+      - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+      - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+      - text/plain
+      - text/markdown
+      - text/csv
+      - application/json
+    # C1 comprehension candidates (ADR-034; docs/evaluation/c1/candidates.md).
+    # Absent, the deterministic placeholder is the only extractor. Naming a
+    # candidate declares one CognitiveExtractor bean in its place; every
+    # credential comes from the environment, never from a file in the tree.
+    # None may run over the qualification set before the corpus and the gold
+    # are frozen and signed.
+    extractor:
+      candidate: ${EDRAK_EXTRACTOR_CANDIDATE:}
+      # Architecture's selection reference after C1 (the verdict the selection
+      # rests on). P2 requires it beside the candidate; P1 forbids both.
+      selected-by: ${EDRAK_EXTRACTOR_SELECTED_BY:}
+      batching:
+        max-segments-per-call: 60
+        max-characters-per-call: 24000
+      anthropic:
+        api-key: ${ANTHROPIC_API_KEY:}
+        model: ${EDRAK_EXTRACTOR_ANTHROPIC_MODEL:claude-sonnet-5}
+        effort: ${EDRAK_EXTRACTOR_ANTHROPIC_EFFORT:high}
+        max-tokens: 16000
+      openai:
+        api-key: ${SPRING_AI_OPENAI_API_KEY:}
+        base-url: ${EDRAK_EXTRACTOR_OPENAI_BASE_URL:https://api.openai.com/v1}
+        model: ${EDRAK_EXTRACTOR_OPENAI_MODEL:gpt-4.1}
+        # Reasoning models refuse a temperature; leave it empty for those.
+        temperature: ${EDRAK_EXTRACTOR_OPENAI_TEMPERATURE:0}
+        seed: 7
+      ollama:
+        base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+        model: ${EDRAK_EXTRACTOR_OLLAMA_MODEL:qwen3}
+        seed: 7
+      remote:
+        url: ${EDRAK_LABEEB_URL:}
+        token: ${EDRAK_LABEEB_TOKEN:}
+        name: labeeb
+        # Pin the agent's declared version for a qualification run; a
+        # response declaring another stops the run.
+        version: ${EDRAK_LABEEB_VERSION:}
+    # The queued pipeline (threat-model gap 5). An upload records the job and
+    # the bytes, answers 202, and the stages run behind a bounded Camel queue
+    # with one supervised actor per job. `sync` runs everything on the request
+    # thread and answers 201 with the finished job — the test profile's mode,
+    # and what the C1 evaluation runner relies on.
+    mode: ${EDRAK_INGESTION_MODE:async}
+    queue:
+      # Jobs waiting for a consumer before an upload is refused with 503 and
+      # Retry-After. Sized from decisions §1 (50 documents a day): a full
+      # queue is a burst, never a day's work.
+      size: ${EDRAK_INGESTION_QUEUE_SIZE:100}
+      # Jobs in flight at once; each holds one consumer thread and one actor.
+      consumers: ${EDRAK_INGESTION_QUEUE_CONSUMERS:2}
+      retry-after: 30s
+    retry:
+      # Attempts of one stage, counting the first, and the wait before each
+      # retry. A failure that waiting cannot fix (a document that does not
+      # parse) is not retried at all.
+      max-attempts: 4
+      backoff: 2s,8s,30s
+    # How long a queue consumer waits for a job before taking the next; the
+    # job's actor carries on regardless.
+    job-timeout: 30m
+    sweep:
+      # The re-queue of queued jobs the process lost: the first sweep after
+      # start takes every open job (nothing can be running yet), later ones
+      # only jobs that have made no progress for idle-after.
+      enabled: true
+      period: 60s
+      idle-after: 10m
+  limits:
+    recall:
+      # Threat-model gap 6, decisions §1: 10 recalls a second per credential,
+      # burst 20 — over REST and MCP alike. Exceeding it is a 429 with
+      # Retry-After (a tool error over MCP) and a denied RECALL_RATE_LIMITED
+      # audit row. Recall's answers are never changed by it.
+      enabled: ${EDRAK_RECALL_LIMIT_ENABLED:true}
+      permits-per-second: ${EDRAK_RECALL_LIMIT_PER_SECOND:10}
+      burst: ${EDRAK_RECALL_LIMIT_BURST:20}
+      ask-timeout: 250ms
+      idle-stop: 10m
+  storage:
+    bucket: ${EDRAK_S3_BUCKET:edrak-sources}
+    endpoint: ${EDRAK_S3_ENDPOINT:}
+    region: ${EDRAK_S3_REGION:us-east-1}
+    # Left unset in deployed environments so the default credentials provider
+    # picks up the platform's machine identity (section 17).
+    access-key: ${EDRAK_S3_ACCESS_KEY:}
+    secret-key: ${EDRAK_S3_SECRET_KEY:}
+    path-style: ${EDRAK_S3_PATH_STYLE:true}
+    key-prefix: ${EDRAK_S3_KEY_PREFIX:sources}
+  # ADR-099: what recall did is measured, never steered by. How long after a
+  # recall (or an intervention) what follows still counts as following it, when
+  # GET /api/v1/recall/value is not given ?window=. Read by nothing in recall.
+  recall-value:
+    window: ${EDRAK_RECALL_VALUE_WINDOW:PT24H}
+  recall:
+    default-state: CONFIRMED
+    default-top-k: 20
+    # Section 11.1: these reorder candidates that have already passed every
+    # hard gate. No weight can promote something the caller may not see.
+    ranking:
+      semantic-relevance: 0.40
+      lexical-relevance: 0.25
+      authority-preference: 0.15
+      domain-relevance: 0.10
+      recency: 0.05
+      evidence-quality: 0.05
+      # A relationship says two claims are connected, not that the neighbour
+      # answers the question that reached it.
+      graph-relevance: 0.10
+      # Reserved: no experience model (M7) exists to score yet.
+      experience-similarity: 0.0
+    # Ruling R-A4-02 (2026-10-02): measure semantic distinctiveness — the best
+    # candidate's cosine against the KNOWLEDGE plane's own pairwise background —
+    # beside the live answerability decision, and record both. It decides
+    # nothing. ANSWERED and INSUFFICIENT_KNOWLEDGE stay with the live measure
+    # alone (semantic-floor/1 since 2026-10-12, by owner direction; before it
+    # semantic-contrast/1), which this switch does not touch either way; what the
+    # switch buys is a record of where the two measures disagree, for the
+    # Architect Team to read. Off by default, and off means no bean exists.
+    shadow-distinctiveness:
+      enabled: ${EDRAK_RECALL_SHADOW_DISTINCTIVENESS_ENABLED:false}
+  semantic:
+    enabled: ${EDRAK_SEMANTIC_ENABLED:true}
+    host: ${QDRANT_HOST:localhost}
+    port: ${QDRANT_GRPC_PORT:6334}
+    use-tls: ${QDRANT_TLS:false}
+    api-key: ${QDRANT_API_KEY:}
+    # Section 9.1 names the initial collection.
+    collection-name: ${QDRANT_COLLECTION:edrak_memory_v1}
+    # Measured: a healthy recall answers in 23ms, and a frozen index paid the
+    # full timeout on every call — 10.04s, three calls running. Section 25 puts
+    # hybrid recall at p95 <= 3s, so a 10s bound put one hung dependency 3.3x
+    # over the budget for as long as it lasted.
+    #
+    # 2s keeps a frozen index inside the budget while still leaving roughly 90x
+    # headroom over a healthy call, which is the room a merely-slow index needs.
+    # The timeout bounds one call; the breaker below bounds how many calls pay
+    # it at all, and that is the half that matters.
+    timeout: 2s
+    search-limit: 20
+    # After this many consecutive failures the semantic leg is skipped outright
+    # and recall degrades to lexical immediately, rather than each caller
+    # rediscovering the outage by waiting for its own timeout. Three, because
+    # the failure being guarded is total rather than intermittent: a store that
+    # is down or frozen fails every call, and a higher threshold just buys more
+    # timeouts before acting.
+    breaker-failure-threshold: 3
+    # Then one probe is allowed through. Long enough that a restarting store is
+    # not stampeded, short enough that recovery is found within one period.
+    breaker-open-duration: 30s
+    # Which model turns text into vectors (CC-9, ADR-019).
+    #
+    # HASHING is a deterministic lexical placeholder. It is the default because
+    # section 3 makes pinning a provider subject to enterprise approval and
+    # section 26 puts embedding adapters with AI Engineering, so this file must
+    # not choose one. It cannot match across languages: under it, section 25's
+    # Arabic-to-English recall does not work, and the service says so loudly at
+    # startup.
+    #
+    # SPRING_AI delegates to whichever Spring AI embedding starter the
+    # deployment adds. Edrak declares no provider dependency, so switching is a
+    # classpath and configuration change with no code change. There is no
+    # fallback in either direction: if SPRING_AI is set and no such bean
+    # exists, the service refuses to start.
+    # The managed embedding delegate, offered only when the vendor names it
+    # (edrak.semantic.vendor=openrouter). This is the one embedding path on
+    # which governed text leaves the boundary, so it is reached deliberately or
+    # not at all, and the sovereign service (vendor=bge-m3) stays available —
+    # ruling R5 keeps it as the target for restricted data.
+    #
+    # The key is bound to its own variable rather than the relaxed
+    # EDRAK_SEMANTIC_OPENROUTER_* form, because an embedding credential is not
+    # the same kind of secret as an endpoint and should be nameable, rotatable
+    # and grep-able on its own. Blank by default; the configuration refuses to
+    # start if the vendor is selected without it.
+    openrouter:
+      api-key: ${OPENROUTER_EMBEDDING_API_KEY:}
+      # Left to the record's defaults unless a deployment has a reason:
+      # https://openrouter.ai/api/v1/embeddings, 64 texts a request, 30s,
+      # three attempts, and the model's native width.
+      endpoint: ${EDRAK_SEMANTIC_OPENROUTER_ENDPOINT:}
+      batch: ${EDRAK_SEMANTIC_OPENROUTER_BATCH:64}
+      timeout: ${EDRAK_SEMANTIC_OPENROUTER_TIMEOUT:30s}
+      attempts: ${EDRAK_SEMANTIC_OPENROUTER_ATTEMPTS:3}
+      # 3072 is what openai/text-embedding-3-large returns. The model also
+      # supports Matryoshka truncation, which this adapter does not ask for: a
+      # truncated vector is a different perception and would belong in the
+      # profile identity.
+      dimensions: ${EDRAK_SEMANTIC_OPENROUTER_DIMENSIONS:3072}
+    # The most sensitive classification whose text may be sent to a MANAGED
+    # embedding provider to be projected (ADR-052, condition 1). Objects above
+    # it are not embedded and any earlier point is removed; they stay
+    # canonical and lexically findable. Self-hosted and embedded providers have
+    # no ceiling. Raising it is Compliance's decision once ruling R5's DPA /
+    # no-training condition is closed.
+    projection-ceiling:
+      managed: ${EDRAK_SEMANTIC_MANAGED_PROJECTION_CEILING:INTERNAL}
+    embedding:
+      provider: ${EDRAK_EMBEDDING_PROVIDER:HASHING}
+      # Increment when the same provider and model start behaving differently —
+      # a hosted model re-tuned in place keeps its name. This is part of the
+      # profile id, so changing it is what makes the re-embed a detected
+      # migration (section 9.3) instead of an index holding two generations of
+      # incomparable vector.
+      version: ${EDRAK_EMBEDDING_VERSION:v1}
+      # Empty means "ask the provider what it is". Set it only to pin a name
+      # the provider does not report; a hard-coded name survives a provider
+      # upgrade and makes new vectors look like the old ones.
+      model: ${EDRAK_EMBEDDING_MODEL:}
+      # 0 accepts whatever the provider returns. Setting it to the expected
+      # dimension turns a provider changing model underneath the service into a
+      # startup failure rather than a collection that no longer matches.
+      dimension: ${EDRAK_EMBEDDING_DIMENSION:0}
+      # normalized: unset, and deliberately absent rather than guessed. The
+      # adapter measures the first vector and records what it found, because a
+      # profile that misdescribes its own index makes every later migration
+      # decision on a false premise. Set it (via
+      # EDRAK_SEMANTIC_EMBEDDING_NORMALIZED) to turn it into an assertion: a
+      # provider that then disagrees fails at startup, which is how a model
+      # that changed its output without changing its name gets noticed.
+      # One question, one provider call. A recall asks the encoder the same
+      # question from more than one arm (knowledge, experience; MCP may recall
+      # twice), and against a managed provider each ask is a round-trip. Only
+      # query embeddings are reused, keyed by semantic profile and exact text,
+      # held in memory only and never logged. Wraps the SPRING_AI adapter only;
+      # the hashing placeholder is never wrapped.
+      query-cache:
+        enabled: ${EDRAK_EMBEDDING_QUERY_CACHE_ENABLED:true}
+        max-entries: 256
+        ttl: 60s
+  graph:
+    enabled: ${EDRAK_GRAPH_ENABLED:true}
+    expansion-limit: 25
+  projection:
+    enabled: ${EDRAK_PROJECTION_ENABLED:true}
+    # Section 25 targets projection lag p95 <= 10s; polling every second leaves
+    # room for the projection itself within that budget.
+    poll-interval-ms: 1000
+    # A failing projection waits before the next scheduled attempt, doubling
+    # from initial-backoff to max-backoff, and is set aside (parked) after
+    # max-attempts failures: still unpublished and counted as lag, no longer
+    # retried until a validator puts it back.
+    retry:
+      max-attempts: ${EDRAK_PROJECTION_RETRY_MAX_ATTEMPTS:10}
+      initial-backoff: PT2S
+      max-backoff: PT15M
+    monitor:
+      # How often the cognitive graph is compared against canonical state. A
+      # drifted projection does not fail, it answers less, so nothing notices
+      # unless something looks (section 25).
+      interval: PT5M
+      # Long enough for the projector to drain after a restart. A check that
+      # runs immediately reports drift that is real for a few seconds and gone,
+      # and pages someone on every deploy.
+      initial-delay: PT2M
+      enabled-value: ${EDRAK_PROJECTION_MONITOR_ENABLED:true}
+  constitution:
+    # ADR-095 ruling 2 (owner, 2 November 2026): a principle, EOC-001 article or
+    # vision statement confirmed by the holder of a CONSTITUTIONAL grant is
+    # enacted: exempt from the own-proposal rule, published at once and in force
+    # this many days later. Until then the version it supersedes governs.
+    enactment-notice-days: ${EDRAK_CONSTITUTION_ENACTMENT_NOTICE_DAYS:7}
+  governance:
+    # Section 2: AI proposal is not enterprise truth. Agents may only propose.
+    agent-write-mode: PROPOSE_ONLY
+    # 1 November 2026 (owner): a person never confirms or rejects a version they
+    # proposed themselves (OWN_PROPOSAL, OwnProposals) — nor what their own agent
+    # proposed for them: the console chat under their subject, or an agent session
+    # acting for them (ADR-004 amendment 3; ADR-095 §1 "in any form"). An agent
+    # filing someone else's words is not the decider's own. false turns the check
+    # off everywhere; production runs false until Phase 3.
+    refuse-own-proposal: ${EDRAK_GOVERNANCE_REFUSE_OWN_PROPOSAL:true}
+    # ADR-103 amendment 2, the owner's ruling Q3 (11 November 2026): review is
+    # risk-sensitive, by area, decision type and risk class (review_policy,
+    # V175), at the decision that needs it — seeded for the hand-off to build in
+    # kyc, aml, health-consultation, telemedicine and pension; never discovery,
+    # hypotheses or Helix's delegated confirmation unless a row says so. WATCH
+    # (default) audits REVIEW_POLICY_WOULD_REFUSE and lets it through; ENFORCE
+    # refuses an unmet review (409), and an automatic decision is never one.
+    review-policy:
+      mode: ${EDRAK_GOVERNANCE_REVIEW_POLICY_MODE:WATCH}
+    # ADR-095 Phase 1: with the check off, a decision it would have refused goes
+    # through as before and is recorded (OWN_PROPOSAL_WOULD_REFUSE, ALLOWED), read at
+    # GET /api/v1/governance/own-proposals/watch, with the version's areas and
+    # whether the person's own agent filed it. No effect while the check is on.
+    watch-own-proposal: ${EDRAK_GOVERNANCE_WATCH_OWN_PROPOSAL:true}
+    # ADR-095 Phase 3's mechanism, built and OFF (ADR-004 amendment 3): the check in
+    # force in these areas only (comma list of domain codes), whatever the switch
+    # above says. Empty because Phase 3 is not authorized: an area is listed only
+    # after Architecture's review and the owner's go for that area. A listed area
+    # refuses only while it has at least own-proposal-min-holders people named its
+    # expert (area_expert): with fewer there is nobody else to decide, so the
+    # decision goes through and the watch records NO_SECOND_HOLDER.
+    refuse-own-proposal-areas: ${EDRAK_GOVERNANCE_REFUSE_OWN_PROPOSAL_AREAS:}
+    own-proposal-min-holders: ${EDRAK_GOVERNANCE_OWN_PROPOSAL_MIN_HOLDERS:2}
+    # Superseded by the authority_assignment table (CC-1), which is what the
+    # running service reads. Sprint 1 said this would be replaced without
+    # changing the AuthorityService contract, and it was: no caller moved.
+    #
+    # Kept because ConfigAuthorityService is still a selectable implementation
+    # for a deployment that has not migrated its authority table, and because
+    # it documents the intended shape. It is NOT what governs this service —
+    # editing it changes nothing unless that bean is selected. The live table
+    # is at GET /api/v1/authority.
+    authorities:
+      - function: COMPLIANCE
+        authority-level: 80
+        # onboarding and pension are here because the M7 experiences live in
+        # them: an experience in a domain no function can validate could be
+        # proposed and never confirmed, which the seed would have hidden.
+        domains: [merchant, kyc, aml, onboarding, pension]
+      - function: PLATFORM
+        authority-level: 60
+        domains: [platform, integration]
+      # Section 13: the Constitution is a governed object, and the 'constitution'
+      # domain is deliberately not granted alongside any business domain — a
+      # standard every experience answers to should not be rewritable by
+      # whoever happens to own one of them.
+      - function: KNOWLEDGE_OFFICE
+        authority-level: 90
+        domains: ["*"]
+  session:
+    intervention:
+      # R4 (2026-09-15): the PREVIOUS_EXPERIENCE floor on the top match's semantic
+      # factor is a pilot calibration, not a constant. Every check records the
+      # factor (edrak.intervention.previous_experience.semantic) so the floor is
+      # tuned from evidence; a change here is stated in every rule that fires.
+      previous-experience-floor: ${EDRAK_PREVIOUS_EXPERIENCE_FLOOR:0.50}
+    # ADR-097 (audit backlog item 12, 3 Nov 2026): whose testimony a business
+    # agent's session is - TEST (ADR-082 mark), EXPERT (a known person) or
+    # UNATTRIBUTED. false (default): an unattributed session is recorded once
+    # (audit SESSION_UNATTRIBUTED) and its proposals read "testimony not
+    # attributed". true: opening a BUSINESS_AGENT session that is neither a
+    # test run nor names its expert (sessionContext.expert_speaker, a linked
+    # handle) is refused SESSION_ATTRIBUTION_REQUIRED. Never other classes.
+    business-agent:
+      require-attribution: ${EDRAK_SESSION_BUSINESS_AGENT_REQUIRE_ATTRIBUTION:false}
+    # ADR-067 (owner decision, 16 October 2026): idle sessions wind down.
+    # ACTIVE with no conversation for idle-after -> SUSPENDED (reason "idle",
+    # resumable); SUSPENDED past suspended-expiry -> the ordinary close (CLOSED
+    # with no testimony, CLOSING awaiting a validator's seal with it; never
+    # sealed). CLOSING/CLOSED and console chats are never touched. Directed
+    # interviews (BAIP-001) pause and close on their own thresholds.
+    wind-down:
+      enabled: ${EDRAK_SESSION_WIND_DOWN_ENABLED:true}
+      dry-run: ${EDRAK_SESSION_WIND_DOWN_DRY_RUN:false}
+      interval: ${EDRAK_SESSION_WIND_DOWN_INTERVAL:PT1H}
+      initial-delay: ${EDRAK_SESSION_WIND_DOWN_INITIAL_DELAY:PT5M}
+      idle-after: ${EDRAK_SESSION_WIND_DOWN_IDLE_AFTER:P7D}
+      # Empty: the retention policy's suspended-session window (14 days).
+      suspended-expiry: ${EDRAK_SESSION_WIND_DOWN_SUSPENDED_EXPIRY:}
+      max-suspend-per-run: ${EDRAK_SESSION_WIND_DOWN_MAX_SUSPEND_PER_RUN:100}
+      max-close-per-run: ${EDRAK_SESSION_WIND_DOWN_MAX_CLOSE_PER_RUN:50}
+      max-closing-per-day: ${EDRAK_SESSION_WIND_DOWN_MAX_CLOSING_PER_DAY:50}
+      # Fix 5: a CLOSING session nobody sealed for this long is CLOSED, "seal lapsed",
+      # and stays sealable by a person; one with nothing to seal is CLOSED at once.
+      # 24 hours since 13 Nov 2026 (the owner; was 30 days): an agent waits a day, not a month.
+      closing-expiry: ${EDRAK_SESSION_WIND_DOWN_CLOSING_EXPIRY:PT24H}
+      directed:
+        idle-after: ${EDRAK_SESSION_WIND_DOWN_DIRECTED_IDLE_AFTER:P1D}
+        # Empty: the same as suspended-expiry.
+        paused-expiry: ${EDRAK_SESSION_WIND_DOWN_DIRECTED_PAUSED_EXPIRY:}
+    # Audit item 6B (2 Nov 2026): the loop ends on a recorded outcome, not by
+    # rotation. A rotating, advisory move retires for the rest of the
+    # conversation once it was in max-shows delivered EDRAKQI_TURN agendas, or
+    # at once when its outcome is on the record; each stop is recorded once as
+    # MOVE_RETIRED (move_retirement + audit), never pushed to the agent.
+    # SES-1231: HELIX_SUGGESTS rotated SUG-1674..1679 for an hour, no outcome.
+    # false: rotation only, as before. 0: no cap for that kind.
+    moves:
+      retire:
+        enabled: ${EDRAK_SESSION_MOVES_RETIRE_ENABLED:true}
+        helix-suggests-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_HELIX_SUGGESTS_MAX_SHOWS:3}
+        helix-enrichment-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_HELIX_ENRICHMENT_MAX_SHOWS:3}
+        propose-experience-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_PROPOSE_EXPERIENCE_MAX_SHOWS:3}
+        recognise-similar-pain-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_RECOGNISE_SIMILAR_PAIN_MAX_SHOWS:3}
+        landscape-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_LANDSCAPE_MAX_SHOWS:3}
+        resolve-contradiction-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_RESOLVE_CONTRADICTION_MAX_SHOWS:3}
+        # ADR-088: facet-rounds already bounds insistence; a facet still
+        # retires (OUTCOME_COVERED) when it is covered.
+        fill-facet-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_FILL_FACET_MAX_SHOWS:0}
+        # ADR-100 part C: asking the expert to judge an experience's design
+        # alternatives retires like the other asks.
+        judge-alternatives-max-shows: ${EDRAK_SESSION_MOVES_RETIRE_JUDGE_ALTERNATIVES_MAX_SHOWS:3}
+        # Only agendas delivered from this instant count as shows. Unset: when
+        # V152 (move_retirement) was installed here, else the application's
+        # start — a long-lived conversation's past never retires it at once.
+        # count-from: 2026-11-09T00:00:00Z
+        # Tallies kept in memory, least recently used dropped (rebuilt from the
+        # record on the next sync).
+        max-sessions: ${EDRAK_SESSION_MOVES_RETIRE_MAX_SESSIONS:10000}
+    semantic:
+      # ARP-001 Phase 2 (WP3), dark. The SHA-256 of the SIGNED WP3 qualification
+      # contract (src/main/resources/evaluation/w3-thresholds.json). Unset in every
+      # profile: the shipped contract is an unsigned draft and any value refuses
+      # startup until Architecture and Knowledge Engineering sign, after C1.
+      # qualification-pin:
+      # Architecture's selection after the W3 run, required beside the pin (as
+      # edrak.ingestion.extractor.selected-by is for C1): the provider:model@hash
+      # that qualified — startup refuses unless the evaluator this build
+      # constructs reports exactly it — and the W3 verdict the selection rests
+      # on. Read only when the pin is set.
+      # selected-identity:
+      # selected-by:
+  # Owner, 19 October 2026: EdrakQi reacts to what people say, not only to
+  # what agents propose. After turns land on a relationship session (debounced)
+  # and as it goes CLOSING, the finder reads the person's turns and EdrakQi asks
+  # the agent, as an UNRECORDED_WORDS intervention, to propose what was said and
+  # never proposed, with the person's words. It only asks: EdrakQi proposes
+  # nothing itself, and a person confirms.
+  unrecorded-words:
+    enabled: ${EDRAK_UNRECORDED_WORDS_ENABLED:true}
+    model: ${EDRAK_UNRECORDED_WORDS_MODEL:true}
+    cap: ${EDRAK_UNRECORDED_WORDS_CAP:5}
+    model-timeout: ${EDRAK_UNRECORDED_WORDS_MODEL_TIMEOUT:PT30S}
+    model-max-tokens: ${EDRAK_UNRECORDED_WORDS_MODEL_MAX_TOKENS:1200}
+    model-ceiling: ${EDRAK_UNRECORDED_WORDS_MODEL_CEILING:INTERNAL}
+    prompt:
+      enabled: ${EDRAK_UNRECORDED_WORDS_PROMPT_ENABLED:true}
+      # Wait this long after a sync for the conversation to go on, and look at
+      # one session at most once in it.
+      debounce: ${EDRAK_UNRECORDED_WORDS_DEBOUNCE:PT20S}
+      tick: ${EDRAK_UNRECORDED_WORDS_TICK:PT5S}
+      # The most one open conversation hears, whatever its topics; the closing
+      # summary is apart.
+      per-session: ${EDRAK_UNRECORDED_WORDS_PER_SESSION:12}
+      # The most it hears about one topic (ADR-079): in SES-00000995 all six
+      # asks went on the opening topic and none was left for the new one.
+      per-topic: ${EDRAK_UNRECORDED_WORDS_PER_TOPIC:6}
+      # An ask older than this is never replayed as the sync's next move.
+      expire-after: ${EDRAK_UNRECORDED_WORDS_EXPIRE_AFTER:PT24H}
+  # What a conversation has already settled (owner, 19 October 2026, after
+  # SES-00000638): the agent's questions with the person's answers, verbatim,
+  # what was left undecided, contradictions and the last open question. Handed
+  # to the agent on every relationship_resume and, when it changed, on the next
+  # relationship_sync, so it never re-asks. Built after syncs, debounced, off
+  # the sync's thread; a resume catches up with the cues alone. V113.
+  settled:
+    enabled: ${EDRAK_SETTLED_ENABLED:true}
+    model: ${EDRAK_SETTLED_MODEL:true}
+    debounce: ${EDRAK_SETTLED_DEBOUNCE:PT20S}
+    tick: ${EDRAK_SETTLED_TICK:PT5S}
+    scheduled: ${EDRAK_SETTLED_SCHEDULED:true}
+    # The most settled points handed over (was 30 until 16 November 2026,
+    # SES-00001294); beyond it, the topic's first `foundation` points and the
+    # most recent rest. Every undecided point and contradiction goes whatever
+    # their number.
+    points: ${EDRAK_SETTLED_POINTS:80}
+    foundation: ${EDRAK_SETTLED_FOUNDATION:10}
+    model-timeout: ${EDRAK_SETTLED_MODEL_TIMEOUT:PT30S}
+    model-max-tokens: ${EDRAK_SETTLED_MODEL_MAX_TOKENS:1500}
+    model-ceiling: ${EDRAK_SETTLED_MODEL_CEILING:INTERNAL}
+  # A conversation follows its topic (owner, 22 October 2026, ADR-079, after
+  # SES-00000995: the person said «ما اريد هذا أريد إدارة الفائض» and every
+  # sync still answered the opening purpose as settled.subject). A shift is
+  # the person saying so (phrase lists, on the sync) or the digest's last
+  # judgements sharing a topic the subject does not (off the sync). V117.
+  # The cue lists (rejecting, wanting, instead, talking-about, changing) may
+  # be replaced here; left out, the built-in lists in TopicCues hold.
+  topic:
+    enabled: ${EDRAK_TOPIC_ENABLED:true}
+    window: ${EDRAK_TOPIC_WINDOW:4}
+    focus-turns: ${EDRAK_TOPIC_FOCUS_TURNS:8}
+    focus-chars: ${EDRAK_TOPIC_FOCUS_CHARS:1500}
+    cache-ttl: ${EDRAK_TOPIC_CACHE_TTL:PT30S}
+  # Owner, 19 October 2026 (SES-00000638): the answer to every sync is
+  # EdrakQi's turn — what it says to the agent and up to three moves, ranked —
+  # not a receipt. No model on the path: read from the record within the
+  # budget, the heavier reads off the sync's thread, landing on a later sync.
+  sync-next-move:
+    enabled: ${EDRAK_SYNC_NEXT_MOVE_ENABLED:true}
+    # The most a sync waits for its next move; past it the last one is carried.
+    budget: ${EDRAK_SYNC_NEXT_MOVE_BUDGET:PT0.05S}
+    # The least time between two background reads of one conversation.
+    refresh: ${EDRAK_SYNC_NEXT_MOVE_REFRESH:PT10S}
+    # A move shown and not acted on through this many of the agent's turns
+    # steps aside for the next one, for the rest of the conversation (SUG-924
+    # was sent 260 times in SES-1000). 0 never sets one aside.
+    set-aside-after: ${EDRAK_SYNC_NEXT_MOVE_SET_ASIDE_AFTER:3}
+    # A kind with this many of its moves set aside rests for the rest of the
+    # conversation (SES-1000/1001: new objects of one kind kept the slot). 0
+    # never rests one.
+    kind-rests-after: ${EDRAK_SYNC_NEXT_MOVE_KIND_RESTS_AFTER:8}
+    # While the agent has proposed nothing from the conversation, the
+    # unrecorded-words asks rest after this many stepped aside instead
+    # (SES-1290: eight passed, none acted on). 0 leaves it to kind-rests-after.
+    unheeded-rests-after: ${EDRAK_SYNC_NEXT_MOVE_UNHEEDED_RESTS_AFTER:3}
+    # ADR-088: FILL_FACET never rests. A facet set aside comes back once every
+    # other missing facet of the experience was asked, at most this many
+    # times in one conversation, so one question is never repeated for ever.
+    facet-rounds: ${EDRAK_SYNC_NEXT_MOVE_FACET_ROUNDS:3}
+    # ADR-079 part 3 (SES-995): a move resting on what was said before the
+    # conversation's current topic began is not directed, in the moves or the
+    # say. The set-aside counts survive a shift (24 Oct): they are per object.
+    topic-boundary: ${EDRAK_SYNC_NEXT_MOVE_TOPIC_BOUNDARY:true}
+    # A customer's EXPERT_PAIN_PROBE (a business agent's LANDSCAPE) always has
+    # one of the three slots; ANSWER_INTERVENTION and CLOSE_WELL are never
+    # displaced. Off: the probe only when fewer than three moves stand.
+    reserved-slot: ${EDRAK_SYNC_NEXT_MOVE_RESERVED_SLOT:true}
+    # The person closes the scope ("that's the MVP") or answers the agent's
+    # goodbye, and nothing from the topic is proposed: CLOSE_WELL asks for the
+    # MVP to be proposed first, once a topic.
+    close-scope: ${EDRAK_SYNC_NEXT_MOVE_CLOSE_SCOPE:true}
+    # Comma-separated; empty keeps the built-in Arabic and English list.
+    closing-scope: ${EDRAK_SYNC_NEXT_MOVE_CLOSING_SCOPE_CUES:}
+  # Owner, 22 October 2026 (ADR-078): in a Nawaar conversation EdrakQi names
+  # one gap at a time in the area's service landscape — a service nothing
+  # links, a pattern without its money or settlement, a pain tied to no
+  # service, too few services — as the LANDSCAPE move.
+  next-move:
+    landscape:
+      enabled: ${EDRAK_NEXT_MOVE_LANDSCAPE_ENABLED:true}
+  # Owner, 22 October 2026 (ADR-077): EdrakQi tells a customer conversation
+  # (Labeeb) about the pains domain experts brought through Nawaar, when the
+  # customer's problem is close to them — in propose_pain's answer
+  # (expertPainsNearby) and as the EXPERT_PAIN_PROBE move. A pain's recorded
+  # statement and Helix's weighing cross; quotes, persons and sessions never.
+  expert-pains:
+    enabled: ${EDRAK_EXPERT_PAINS_ENABLED:true}
+    # A pain only test sessions brought reaches only a test session; true lets
+    # it reach any customer conversation, for a staging trial.
+    include-test: ${EDRAK_EXPERT_PAINS_INCLUDE_TEST:false}
+    # Cosine at or above which an area's description is close to what the
+    # session says its problem is. Areas and the session's words are embedded,
+    # never a pain (Ruling M(c)). Untuned against the production model: see
+    # ADR-077 before moving it.
+    closeness: ${EDRAK_EXPERT_PAINS_CLOSENESS:0.45}
+    # ADR-079 part 2: which pains are about this customer's problem is judged
+    # by the conversation model, against the current topic's subject and the
+    # person's words since it began (word overlap could not: the pains are in
+    # English, the customers speak Iraqi Arabic). The weightiest candidates
+    # shown to it; the least confidence it must give; asked again after this
+    # many new turns of the person's on the same topic, and at each shift.
+    # Model down, slow or out of shape: nothing is offered.
+    candidates: ${EDRAK_EXPERT_PAINS_CANDIDATES:40}
+    min-confidence: ${EDRAK_EXPERT_PAINS_MIN_CONFIDENCE:0.6}
+    rejudge-turns: ${EDRAK_EXPERT_PAINS_REJUDGE_TURNS:4}
+    model-timeout: ${EDRAK_EXPERT_PAINS_MODEL_TIMEOUT:PT30S}
+    # The most sensitive words (turns and pain statements) sent to the model.
+    model-ceiling: ${EDRAK_EXPERT_PAINS_MODEL_CEILING:INTERNAL}
+    # The most pains put to a conversation as moves on one topic, and in all.
+    per-topic: ${EDRAK_EXPERT_PAINS_PER_TOPIC:3}
+    per-session: ${EDRAK_EXPERT_PAINS_PER_SESSION:6}
+    # Words never counted as shared when ties among equally weighty pains are
+    # broken, comma-separated, Arabic and English. Empty: the built-in list
+    # (ExpertPainProperties.DEFAULT_STOP_WORDS).
+    stop-words: ${EDRAK_EXPERT_PAINS_STOP_WORDS:}
+  # The WNN-inspired shadow scorer (Architect Team, 1 October).
+  #
+  # OFF, and off means absent: ResonanceConfiguration is conditional on this key
+  # with no matchIfMissing, so with it unset no probe is constructed and
+  # InterventionTriggers — which takes it as an ObjectProvider — finds nothing.
+  # A test asserts the bean count rather than arguing about a branch.
+  #
+  # On, it still decides nothing. It is handed what production already decided,
+  # measures the same candidates as a geometric field (direction, radius and
+  # displacement from the session's purpose, kept apart and never combined),
+  # writes a row to resonance_observation, and returns. Production ranking,
+  # thresholds and interventions are exactly what they would be with it off.
+  #
+  # It stays off until the evidence says the geometry is better. That judgement
+  # belongs to the Architect Team on the record this accumulates — not to the
+  # setting and not to whoever flips it.
+  resonance:
+    enabled: ${EDRAK_RESONANCE_ENABLED:false}
+    # How many of a conversation's human turns the session state is built from,
+    # newest first. Bounded because a long conversation would otherwise embed
+    # its whole history on every turn, and shadow work must never become
+    # back-pressure on a conversation.
+    max-turns: ${EDRAK_RESONANCE_MAX_TURNS:24}
+    # How many of production's candidates are measured. The experiment compares
+    # rankings; it does not need to score the corpus.
+    top-n: ${EDRAK_RESONANCE_TOP_N:10}
+  # Geometry capture (the Architect Team's directive of 25 September, §11).
+  #
+  # OFF, and off means absent rather than quiet. GeometryConfiguration is
+  # conditional on this key with no matchIfMissing, so with it false nothing in
+  # com.isc.edrak.geometry is constructed: the embedding model and the semantic
+  # index reach recall undecorated, no filter runs, no thread exists and the
+  # export routes are not mapped. Acceptance criterion AC-11 asks that full
+  # vectors and retrieval evidence be exportable without changing production
+  # cognition, and the proof offered is that there is nothing in the path to
+  # change it.
+  #
+  # ON, every semantic query writes one row: the exact text handed to the
+  # encoder, the frozen profile's identity, the full 1,024-D vector as bytes,
+  # its norm, the collection, the metric, the top-k, and the retrieved
+  # identifiers with their exact scores. Roughly 5 KB per query with text and
+  # a top-k of fifty. It is ISC business content, INTERNAL, and the only way
+  # out is /api/v1/admin/geometry behind the validate scope.
+  #
+  # Turning this on does not change what EdrakQi perceives, retrieves or
+  # answers. BGE-M3 and its bilingual composition are frozen (ADR-043, A1) and
+  # this reads their identity without touching them.
+  geometry:
+    enabled: ${EDRAK_GEOMETRY_ENABLED:false}
+    # The exact text beside its vector. The directive asks for it; the digest
+    # is written either way, so a run with this off can still prove two
+    # questions were the same question.
+    record-text: ${EDRAK_GEOMETRY_RECORD_TEXT:true}
+    # Stored-side embeddings too. Off: one full re-projection would write a row
+    # per record for evidence the index already holds.
+    capture-documents: ${EDRAK_GEOMETRY_CAPTURE_DOCUMENTS:false}
+    # Captures waiting to be written. Bounded and dropping, never blocking:
+    # collecting evidence must not become back-pressure on a conversation, and
+    # the status endpoint reports what was dropped so a gap is visible.
+    queue-capacity: 4096
+    # The neighbourhood a probe asks for when it does not say.
+    probe-top-k: 25
+    # The ceiling on one export, so an unqualified request cannot stream the
+    # whole table by accident.
+    export-max-rows: 200000
+  observability:
+    correlation-header: X-Correlation-Id
+  # External enrichment (the owner's decision of 13 October 2026): an outside
+  # advisor is asked for experiences similar to one on the record, and what it
+  # says is proposed at confidence 0.5 for a person to adopt. Nothing above the
+  # ceiling is described outside; raising it is Compliance's decision.
+  enrichment:
+    ceiling: ${EDRAK_ENRICHMENT_CEILING:INTERNAL}
+    # Asked asynchronously, by actors (ADR-053 amendment 1): nobody waits for
+    # Helix. Automatic requests follow every experience proposed or confirmed
+    # (never an external agent's own), once per version and kind, at most
+    # auto-per-hour an hour; effective only when Helix is configured.
+    auto: ${EDRAK_ENRICHMENT_AUTO:true}
+    auto-per-hour: ${EDRAK_ENRICHMENT_AUTO_PER_HOUR:20}
+    # In the background of relationship conversations (ADR-053 amendment 3):
+    # the facets EdrakQi presses for, an experience matched in the
+    # conversation, and a conversation with no experience in focus by its area
+    # and purpose (never the person's words). A share of auto-per-hour of its
+    # own (default half), so conversations cannot starve proposals; a cap per
+    # conversation; each conversation looked at once per background-every.
+    background: ${EDRAK_ENRICHMENT_BACKGROUND_ENABLED:true}
+    background-per-hour: ${EDRAK_ENRICHMENT_BACKGROUND_PER_HOUR:10}
+    background-turns: ${EDRAK_ENRICHMENT_BACKGROUND_TURNS:6}
+    background-every: ${EDRAK_ENRICHMENT_BACKGROUND_EVERY:PT30S}
+    # When the conversation moves to another topic (ADR-079 part 4), its new
+    # subject is asked about once the person has spoken background-topic-turns
+    # times on it: experiences, knowledge and transaction patterns, once each
+    # per topic. The cap is per topic, under a ceiling for the conversation.
+    background-topic-turns: ${EDRAK_ENRICHMENT_BACKGROUND_TOPIC_TURNS:3}
+    background-per-topic: ${EDRAK_ENRICHMENT_BACKGROUND_PER_TOPIC:4}
+    background-per-session: ${EDRAK_ENRICHMENT_BACKGROUND_PER_SESSION:12}
+    # A pain not on the list is weighed (PAIN_WEIGHT) under an allowance of its
+    # own, so a flood of filed pains can never starve conversations (21-22
+    # October 2026: 712 weighings in seven hours left each conversation one or
+    # two asks). A pain already weighed or waiting, or one worded like a pain
+    # of its area weighed in the last day, is not asked again. Past the
+    # allowance a weighing waits, and is asked again every
+    # pain-weight-retry-every as the hour has room, for up to a day.
+    pain-weight-per-hour: ${EDRAK_ENRICHMENT_PAIN_WEIGHT_PER_HOUR:8}
+    pain-weight-retry-every: ${EDRAK_ENRICHMENT_PAIN_WEIGHT_RETRY_EVERY:PT5M}
+    # ADR-090: every confirmed pain is weighed. A confirmation asks at once; every
+    # catch-up-every the oldest confirmed pains never weighed with the world view
+    # are asked, at most catch-up-per-hour of them (below pain-weight-per-hour, so
+    # new pains still have room). Both take from the pains' allowance.
+    catch-up-per-hour: ${EDRAK_ENRICHMENT_CATCH_UP_PER_HOUR:3}
+    # ADR-090 amendment 1: while the Article 11 in force (v3, from 9 November
+    # 2026) lets an expert's proposed statement be weighed, the same catch-up
+    # also asks about the oldest experts' pains never weighed and never
+    # confirmed, at most proposed-catch-up-per-hour of them, as NEW: their
+    # statement and area alone. 0 stops it without stopping anything else.
+    proposed-catch-up-per-hour: ${EDRAK_ENRICHMENT_PROPOSED_CATCH_UP_PER_HOUR:0}
+    catch-up-every: ${EDRAK_ENRICHMENT_CATCH_UP_EVERY:PT1H}
+    # The owner, 9 November 2026: Helix suggests a persona a held pain names
+    # (PERSONA_DEFINITION), under an allowance of its own; past it nothing is
+    # recorded and the hourly catch-up (edrak.persona.helix-suggests) asks again.
+    persona-definition-per-hour: ${EDRAK_ENRICHMENT_PERSONA_DEFINITION_PER_HOUR:5}
+    # ADR-103 amendment 2, P3: a pain Helix weighed real and core is asked once how
+    # experiences elsewhere that failed the same way were repaired
+    # (REPAIRED_EXPERIENCES), and the strongest case once how it adapts here
+    # (ADAPTATION), together under this allowance; past it nothing is recorded
+    # and the hourly catch-up asks again. Off with repairs.enabled=false.
+    repairs-per-hour: ${EDRAK_ENRICHMENT_REPAIRS_PER_HOUR:10}
+    repairs:
+      enabled: ${EDRAK_ENRICHMENT_REPAIRS_ENABLED:true}
+      # Only live pain versions (PROPOSED or CONFIRMED) are ever asked about.
+      # A bounded rollout: comma-separated EXP- refs; only pains tied to them
+      # are asked about (weighing, answer and catch-up alike). Empty: every
+      # live pain. Architects' directive 11 Nov 2026: EXP-00000097 first.
+      only-experiences: ${EDRAK_ENRICHMENT_REPAIRS_ONLY_EXPERIENCES:}
+      # The most of each (repair asks, adaptation asks) told per catch-up.
+      catch-up-most: ${EDRAK_ENRICHMENT_REPAIRS_CATCH_UP_MOST:50}
+    # The most Helix is asked automatically in an hour is auto-per-hour plus
+    # pain-weight-per-hour: 28 by default. A person's own requests, and the one
+    # retry of a request a restart interrupted, are not counted.
+    # Requests waiting for a free call; one past this fails at once ("queue full").
+    queue: ${EDRAK_ENRICHMENT_QUEUE:200}
+    # Helix calls at once, on a dispatcher of helix-threads threads of its own.
+    concurrency: ${EDRAK_ENRICHMENT_CONCURRENCY:2}
+    helix-threads: ${EDRAK_ENRICHMENT_HELIX_THREADS:4}
+  # The directed session (BAIP-001, ADR-055). The enforcement counts of
+  # EOC-001 art. 14 and the drift rules of BAIP-001 §8.2 are governed text,
+  # not settings.
+  directed:
+    # The deterministic guard's budget per turn; over it is counted, never waited for.
+    guard-budget: ${EDRAK_DIRECTED_GUARD_BUDGET:300ms}
+    # Silent this long, the agent is re-oriented: the next directive is REFLECT.
+    offline-reflect-after: ${EDRAK_DIRECTED_OFFLINE_REFLECT_AFTER:30s}
+    # A reported media gap longer than this pauses the session.
+    media-gap-pause-after: ${EDRAK_DIRECTED_MEDIA_GAP_PAUSE_AFTER:2m}
+    # An expert answer with fewer words than this is probed once.
+    thin-answer-words: ${EDRAK_DIRECTED_THIN_ANSWER_WORDS:5}
+    # D-5 (ADR-056): no directive started this long after the expert's final
+    # utterance, a deterministic HOLD is sent; the composed directive not
+    # complete by fallback-after, the agenda step's deterministic directive is
+    # sent and the model's answer is abandoned.
+    hold-after: ${EDRAK_DIRECTED_HOLD_AFTER:800ms}
+    fallback-after: ${EDRAK_DIRECTED_FALLBACK_AFTER:6s}
+    composer:
+      # The conversation model (ADR-045/047, the console chat's engine) writes
+      # agenda directives inside EdrakQi's frame (ADR-048). Inert unless a
+      # conversation model is configured; off, every directive is deterministic.
+      enabled: ${EDRAK_DIRECTED_COMPOSER_ENABLED:true}
+      threads: ${EDRAK_DIRECTED_COMPOSER_THREADS:4}
+      queue: ${EDRAK_DIRECTED_COMPOSER_QUEUE:16}
+      max-tokens: ${EDRAK_DIRECTED_COMPOSER_MAX_TOKENS:700}
+    # ADR-058 (BAIP-001 §17): a directed session opens only for an agent holding
+    # a signed, unrevoked certification (CRT-) for the current BAIP version and
+    # EOC major. On by default; the local and dev profiles turn it off so a
+    # shared development instance keeps working before an agent is certified,
+    # and every session opened that way says certified: false.
+    require-certification: ${EDRAK_DIRECTED_REQUIRE_CERTIFICATION:true}
+  # Certification runs (BAIP-001 §17, ADR-058): the governed area a run's
+  # scripted-expert objective is held in when the person starting it names
+  # none. They need validate authority over it, as does the person who signs.
+  certification:
+    domain: ${EDRAK_CERTIFICATION_DOMAIN:}
+  # From demand to business (BAIP-001 §12A, ADR-057). An opportunity is a
+  # canonical, versioned object since D-9 (Architecture, 14 October 2026;
+  # ADR-059); a person's qualification is its confirmation.
+  capability-authority:
+    # ADR-068 (owner, 16 October 2026): capabilities approve their own aspects,
+    # and EdrakQi qualifies and hands over after its constitutional gate. Off by
+    # default; dry-run first when switched on.
+    enabled: ${EDRAK_CAPABILITY_AUTHORITY_ENABLED:false}
+    dry-run: ${EDRAK_CAPABILITY_AUTHORITY_DRY_RUN:true}
+    require-advice: ${EDRAK_CAPABILITY_AUTHORITY_REQUIRE_ADVICE:true}
+    # EdrakQi's constitutional gate (ADR-068 W3): how often it sweeps experiences
+    # that are ready to build and not handed over, and how long the model's
+    # advice is waited on and stands on unchanged inputs.
+    gate:
+      sweep-interval: ${EDRAK_CAPABILITY_AUTHORITY_GATE_SWEEP_INTERVAL:PT1H}
+      sweep-initial-delay: ${EDRAK_CAPABILITY_AUTHORITY_GATE_SWEEP_INITIAL_DELAY:PT5M}
+      sweep-cap: ${EDRAK_CAPABILITY_AUTHORITY_GATE_SWEEP_CAP:50}
+      advice-timeout: ${EDRAK_CAPABILITY_AUTHORITY_GATE_ADVICE_TIMEOUT:PT60S}
+      advice-fresh-for: ${EDRAK_CAPABILITY_AUTHORITY_GATE_ADVICE_FRESH_FOR:PT24H}
+      # The most sensitive classification sent to the advising model (an external
+      # provider): INTERNAL until Compliance decides otherwise, as for embedding
+      # and enrichment. Above it the model is not asked and the gate holds.
+      advice-ceiling: ${EDRAK_CAPABILITY_AUTHORITY_GATE_ADVICE_CEILING:INTERNAL}
+      # ADR-102 A: with no chosen design the gate judges the experience in
+      # principle only (NO_DESIGN, never counted for manufacturing completion).
+      # true makes it a FAIL (chosen-design). Off while design alternatives are
+      # drafted only in the scoped launch's areas.
+      require-design: ${EDRAK_CAPABILITY_AUTHORITY_GATE_REQUIRE_DESIGN:false}
+  # A person's hand-off to the builder, held to EdrakQi's constitutional gate
+  # (ADR-068 amendment 1, PROPOSED: the owner has not chosen the mode). The
+  # gate is asked on every person's hand-off whatever capability-authority
+  # says above: the latest verdict must be a PASS on the very version handed
+  # over (none is GATE_NOT_RUN), and the assembly must be bound to that version
+  # (else ASSEMBLY_ON_ANOTHER_VERSION).
+  #   WATCH          (default) hands over as before; what REFUSE would refuse
+  #                  is audited HANDOVER_WOULD_REFUSE and kept on the build
+  #                  request. Nothing a person can do changes.
+  #   REQUIRE_REASON refuses 409 GATE_NOT_PASSED / GATE_NOT_RUN unless the
+  #                  request carries overrideReason: the override (ADR-095 §3),
+  #                  audited HANDOVER_GATE_OVERRIDDEN and kept on the build
+  #                  request. Never on a mandatory requirement (ADR-095 §6.4,
+  #                  MANDATORY_REQUIREMENT_FAILED) nor on an assembly bound to
+  #                  another version: those are refused as under REFUSE.
+  #   REFUSE         refuses 409; no override.
+  # EdrakQi's own hand-off is not governed by this: it needs a stored PASS and
+  # an assembly bound to the version, always. Read the record at
+  # GET /api/v1/handovers/overrides?from=&to= (monthly report).
+  handover:
+    gate-mode: ${EDRAK_HANDOVER_GATE_MODE:WATCH}
+  # ADR-095 Phase 2, the shadow: who the authority map, version 2 (V144), would
+  # name for each decision, recorded next to who decided. Shadow only: nothing
+  # that allows or refuses a decision reads it. On by default, and still silent
+  # until the owner confirms map v2: it reads only a CONFIRMED map carrying the
+  # knowledge perspectives. read-proposed lets it read the newest PROPOSED one
+  # instead (EdrakDev only, to see it work before the confirmation; never on
+  # production).
+  authority-shadow:
+    enabled: ${EDRAK_AUTHORITY_SHADOW_ENABLED:true}
+    read-proposed: ${EDRAK_AUTHORITY_SHADOW_READ_PROPOSED:false}
+    # ADR-095 §6.2's proposed bar: a capability would qualify after this many
+    # traceable verdicts in its perspective at this agreement with the fallback
+    # function, with no disagreement on a mandatory requirement. Counted only
+    # under the capability's current registry version and the confirmed map;
+    # recorded, never acted on (Phase 4 is not authorized).
+    qualify-min-decisions: ${EDRAK_AUTHORITY_SHADOW_QUALIFY_MIN_DECISIONS:50}
+    qualify-min-agreement: ${EDRAK_AUTHORITY_SHADOW_QUALIFY_MIN_AGREEMENT:0.95}
+  # Standing rules (owner, 18 October 2026): a person with authority over an
+  # area confirms a rule once, and knowledge meeting all its conditions is then
+  # confirmed by EdrakQi under that rule, in that person's name and the rule's.
+  # Off by default; when switched on, two weeks of dry run first: verdicts
+  # (WOULD_CONFIRM / ASK) are recorded and nothing is confirmed.
+  standing-rules:
+    enabled: ${EDRAK_STANDING_RULES_ENABLED:false}
+    dry-run: ${EDRAK_STANDING_RULES_DRY_RUN:true}
+    sweep-interval: ${EDRAK_STANDING_RULES_SWEEP_INTERVAL:PT1H}
+    sweep-initial-delay: ${EDRAK_STANDING_RULES_SWEEP_INITIAL_DELAY:PT5M}
+    sweep-cap: ${EDRAK_STANDING_RULES_SWEEP_CAP:50}
+  # The pain intake (ADR-069): a pain an agent brings over edrak.propose_pain is
+  # the pain already on the list when the lexical overlap of the two statements
+  # (Jaccard of significant tokens; pains are never embedded, ruling M(c)) is at
+  # or above this. Configuration, not governed.
+  pain:
+    match-threshold: ${EDRAK_PAIN_MATCH_THRESHOLD:0.5}
+    # corroborates (ADR-077): the customer's words must share at least this
+    # overlap with the expert's pain the agent names. A sanity floor only.
+    corroborate-floor: ${EDRAK_PAIN_CORROBORATE_FLOOR:0.05}
+    # ADR-090 amendment 2: a confirmed pain with an OPEN contest (Helix's weighing
+    # or a person said it is not real or not core) is recorded and shown as
+    # CONTESTED at once. Keeping it from being chosen the core pain waits for
+    # Architecture's ruling 3 of ADR-095 (contested knowledge): false until then.
+    contested:
+      exclude-from-core: ${EDRAK_PAIN_CONTESTED_EXCLUDE_FROM_CORE:false}
+    # ADR-090 amendment 3 (audit scenario S2): a contest is closed in two acts —
+    # the pain's expert responds (AGREE / DISAGREE, with evidence), then a second
+    # person with authority over the area, who is not the responder, the raiser
+    # or the version's proposer (own agent included), decides UPHELD / OVERTURNED
+    # with a rationale. With nobody else holding authority over the area the
+    # contest waits, shown AWAITING_PEER ("authority missing", ADR-095 §3) — on
+    # production, with only the owner, every answered contest waits. true refuses
+    # amendment 2's single act (POST …/resolve → 409 TWO_ACTS_REQUIRED); false
+    # restores it beside the two acts.
+    contest:
+      peer-required: ${EDRAK_PAIN_CONTEST_PEER_REQUIRED:true}
+      # ADR-100 part A: a Helix CHALLENGE on a CONFIRMED pain whose memory check
+      # (CHA-, challenge_assessment) found a confirmed record in an open recorded
+      # contradiction on its ground opens a HELIX contest citing the SUG- and the
+      # CHA-, for the expert to answer and a second person to decide. Off by
+      # default: the check and the INVESTIGATE move run either way.
+      from-challenge: ${EDRAK_PAIN_CONTEST_FROM_CHALLENGE:false}
+    # ADR-103 part A (audit A-1, DECISIONS D3): Helix's PAIN_WEIGHT saying a
+    # confirmed pain is not real or not core opens a HELIX contest only while
+    # this is true. Off by default: Helix's view stays on the pain as advice
+    # (its weight, shown with the pain) and only a person opens a contest (goal
+    # §5.2). Contests already on the record are untouched either way.
+    contest-from-helix-weight: ${EDRAK_PAIN_CONTEST_FROM_HELIX_WEIGHT:false}
+    # ADR-103 amendment 1 (the owner, 9 November 2026): a pain Labeeb or Nawaar
+    # brought, which Helix weighed real AND core, is confirmed on that weighing
+    # and ruled core — no person of ISC confirms it; only ISC's capabilities are
+    # confirmed by ISC before assembly. Recorded in EdrakQi's name with the basis
+    # HELIX_WEIGHT, so it stays distinct from a person's confirmation. false
+    # restores ADR-103 as first deployed. catch-up: pains weighed real and core
+    # before the ruling, still PROPOSED, confirmed a batch each hour (off by
+    # default: on production it confirms hundreds at once — the owner's call).
+    helix-confirms:
+      enabled: ${EDRAK_PAIN_HELIX_CONFIRMS:true}
+      catch-up: ${EDRAK_PAIN_HELIX_CONFIRMS_CATCH_UP:false}
+      catch-up-per-hour: ${EDRAK_PAIN_HELIX_CONFIRMS_CATCH_UP_PER_HOUR:100}
+    # The owner, 3 December 2026: pain links confirm automatically (V185).
+    # A: a link whose pain is confirmed and ruled core, in an experience with a
+    # confirmed version, is confirmed in EdrakQi's name (CORE_PAIN_CONFIRMED_
+    # EXPERIENCE), on each such change and in an hourly sweep.
+    # B: any other live link is put to Helix one at a time (PAIN_LINK); a yes
+    # confirms it (HELIX_LINK, the ENR- kept); a no leaves it PROPOSED.
+    # A person with authority over one of its areas (the Knowledge Office holds
+    # them all) unlinks a link on demand; an unlinked pair stays unlinked.
+    links:
+      auto-confirm: ${EDRAK_PAIN_LINKS_AUTO_CONFIRM:true}
+      sweep-every: ${EDRAK_PAIN_LINKS_SWEEP_EVERY:PT1H}
+      sweep-initial-delay: ${EDRAK_PAIN_LINKS_SWEEP_INITIAL_DELAY:PT6M}
+      helix-confirms:
+        enabled: ${EDRAK_PAIN_LINKS_HELIX_CONFIRMS:true}
+        confirm: ${EDRAK_PAIN_LINKS_HELIX_CONFIRMS_CONFIRM:true}
+        per-hour: ${EDRAK_PAIN_LINKS_HELIX_CONFIRMS_PER_HOUR:20}
+        every: ${EDRAK_PAIN_LINKS_HELIX_CONFIRMS_EVERY:PT3M}
+        initial-delay: ${EDRAK_PAIN_LINKS_HELIX_CONFIRMS_INITIAL_DELAY:PT7M}
+    # ADR-103 amendment 2, the owner's rulings Q1/Q2 (11 November 2026): a
+    # domain expert is a person or an authorized domain actor (Nawaar) named in
+    # area_expert with validation actions, an authority source and a period
+    # (V175). While true, such a naming lets that actor confirm, reject or rule
+    # core a pain in that area, recorded DOMAIN_EXPERT / DOMAIN_EXPERT_AGENT —
+    # never as the function's grant, and never its own proposal. Grants keep
+    # their purposes. false (default): no naming authorizes anything, as before.
+    domain-authority:
+      enabled: ${EDRAK_PAIN_DOMAIN_AUTHORITY:false}
+    # ADR-046 amendment 4 (owner, 4 Dec 2026), in SHADOW: the newest version of
+    # each live pain is embedded into its own Qdrant collection (never the
+    # memory collection; recall never reads it), and after each intake the
+    # index's verdict is recorded beside intake's (pain_semantic_shadow). Intake
+    # itself does not change. Thresholds calibrated on production's pains
+    # (docs/audit/pain-semantic-index-trial-2026-12-04.md). Off by default.
+    semantic-intake:
+      enabled: ${EDRAK_PAIN_SEMANTIC_INTAKE:false}
+      collection: ${EDRAK_PAIN_SEMANTIC_COLLECTION:edrak_pain_v1}
+      match: ${EDRAK_PAIN_SEMANTIC_MATCH:0.75}
+      resembles: ${EDRAK_PAIN_SEMANTIC_RESEMBLES:0.65}
+      most: ${EDRAK_PAIN_SEMANTIC_MOST:500}
+      sweep-every: ${EDRAK_PAIN_SEMANTIC_SWEEP_EVERY:PT5M}
+      sweep-initial-delay: ${EDRAK_PAIN_SEMANTIC_SWEEP_INITIAL_DELAY:PT4M}
+    # V176: pain-to-pain associations proposed on evidence after a weighing
+    # commits (PainAssociations). Kinds SEMANTICALLY_RELATED,
+    # STRUCTURALLY_SIMILAR, POSSIBLE_SAME_CORE_PAIN, MAY_BE_SYMPTOM_OF (only from
+    # Helix's alternatives); CAUSALLY_RELATED is never assigned by the scorer.
+    # Every row PROPOSED; nothing merges or changes a pain; nothing projected.
+    # Off by default: nothing changes on deploy.
+    association:
+      enabled: ${EDRAK_PAIN_ASSOCIATION_ENABLED:false}
+      # Ruling M(c) (ADR-046 am. 1): pains are never embedded. On, the source
+      # pain and its candidates are embedded in memory and compared by cosine,
+      # nothing stored or indexed — still embedding a pain, so it stays false
+      # until the owner lifts M(c) on docs/evaluation/pain-association-evaluation.md.
+      semantic:
+        enabled: ${EDRAK_PAIN_ASSOCIATION_SEMANTIC_ENABLED:false}
+      # A bounded pilot (architects' directive, 11 Nov 2026: EXP-97 first): a
+      # comma-separated list of EXP- refs; only pains tied to them are
+      # associated, on a weighing and by an hourly catch-up of those weighed
+      # before. Empty: every weighed pain, when weighed, and no catch-up.
+      only-experiences: ${EDRAK_PAIN_ASSOCIATION_ONLY_EXPERIENCES:}
+      catch-up-most: ${EDRAK_PAIN_ASSOCIATION_CATCH_UP_MOST:50}
+      candidates: ${EDRAK_PAIN_ASSOCIATION_CANDIDATES:200}
+      keep: ${EDRAK_PAIN_ASSOCIATION_KEEP:5}
+      # Calibrated in-sample on src/test/resources/evaluation/pain-association-set.json
+      # (PainAssociationEvaluationTest; docs/evaluation/pain-association-evaluation.md).
+      related-text: ${EDRAK_PAIN_ASSOCIATION_RELATED_TEXT:0.35}
+      same-core-text: ${EDRAK_PAIN_ASSOCIATION_SAME_CORE_TEXT:0.70}
+      helix-match: ${EDRAK_PAIN_ASSOCIATION_HELIX_MATCH:0.45}
+      # Calibrated with the hashing embedder only (not a semantic model):
+      # recalibrate with the real model (bge-m3) before semantic is turned on.
+      semantic-related: ${EDRAK_PAIN_ASSOCIATION_SEMANTIC_RELATED:0.50}
+      semantic-same-core: ${EDRAK_PAIN_ASSOCIATION_SEMANTIC_SAME_CORE:0.80}
+  # The owner, 9 November 2026: "let Helix suggest the persona, to be confirmed
+  # by Labeeb, Nawaar, or the EdrakQi console". A pain Helix's weighing would
+  # confirm but that names a persona nobody confirmed asks Helix for a definition
+  # of it, once per persona version, filed as a PROPOSED version (EXTERNAL_AGENT,
+  # 0.5). Hourly, the personas named by pains held so are asked about too.
+  persona:
+    helix-suggests:
+      enabled: ${EDRAK_PERSONA_HELIX_SUGGESTS:true}
+      catch-up-every: ${EDRAK_PERSONA_HELIX_SUGGESTS_CATCH_UP_EVERY:PT1H}
+      catch-up-initial-delay: ${EDRAK_PERSONA_HELIX_SUGGESTS_CATCH_UP_INITIAL_DELAY:PT6M}
+      # ADR-103 amendment 1a: Labeeb (ENTERPRISE_AGENT) and Nawaar (BUSINESS_AGENT)
+      # may confirm a definition Helix suggested (only Helix's, the persona's newest
+      # version) with edrak.confirm_persona, recorded AGENT_ON_HELIX_SUGGESTION; the
+      # CONFIRM_PERSONA move offers it. false: only a person confirms, at the console.
+      agents-confirm: ${EDRAK_PERSONA_AGENTS_CONFIRM_HELIX:true}
+  # The owner, 28 November 2026: "implement the process the same as approving
+  # pains: if Helix confirms it is a domain anywhere, approve it with no further
+  # approval". Every new BUSINESS domain waiting for a decision (newest version
+  # PROPOSED, never confirmed) is asked about once (DOMAIN_DEFINITION, V184); a
+  # verdict of real, naming where it is practised, confirms it in EdrakQi's name
+  # (basis HELIX_DOMAIN, the ENR- kept). confirm=false asks and keeps the verdict
+  # only. Redefinitions, SYSTEM and cross-domain scopes stay a person's.
+  domain:
+    helix-confirms:
+      enabled: ${EDRAK_DOMAIN_HELIX_CONFIRMS:true}
+      confirm: ${EDRAK_DOMAIN_HELIX_CONFIRMS_CONFIRM:true}
+      per-hour: ${EDRAK_DOMAIN_HELIX_CONFIRMS_PER_HOUR:10}
+      every: ${EDRAK_DOMAIN_HELIX_CONFIRMS_EVERY:PT10M}
+      initial-delay: ${EDRAK_DOMAIN_HELIX_CONFIRMS_INITIAL_DELAY:PT4M}
+  # ADR-102 part B (V163): each record a challenge's memory check found, and each
+  # facet it touches, takes a stance toward the pain version and the suggestion
+  # (SUPPORTING / CONTRADICTING / INCONCLUSIVE / MISSING). Rules write theirs with
+  # the check; the console's model then judges the related records, after the
+  # check commits, on its own thread. A model's stance is ADVISORY until a person
+  # with authority over the area validates it; only validated stances count. It
+  # is shown only what the gate's advice-ceiling and Article 11 let go to a
+  # model, and is inert without a configured model. model=false is the kill
+  # switch (rule and person stances only); areas scopes it, comma-separated area
+  # codes: empty here (every area, for dev and tests); production's compose files
+  # default it to food-surplus.
+  evidence-stance:
+    model: ${EDRAK_EVIDENCE_STANCE_MODEL:true}
+    areas: ${EDRAK_EVIDENCE_STANCE_AREAS:}
+    most-records: ${EDRAK_EVIDENCE_STANCE_MOST_RECORDS:5}
+    timeout: ${EDRAK_EVIDENCE_STANCE_TIMEOUT:PT60S}
+    # A sweep asks again about assessments in a judged area with no answer on
+    # the record (a restart dropped the queue, the model failed): at most
+    # max-attempts times each, sweep-cap per sweep.
+    sweep-interval: ${EDRAK_EVIDENCE_STANCE_SWEEP_INTERVAL:PT15M}
+    sweep-initial-delay: ${EDRAK_EVIDENCE_STANCE_SWEEP_INITIAL_DELAY:PT2M}
+    sweep-cap: ${EDRAK_EVIDENCE_STANCE_SWEEP_CAP:50}
+    max-attempts: ${EDRAK_EVIDENCE_STANCE_MAX_ATTEMPTS:3}
+    # ADR-103 E (A-5): Helix's words touch a facet only when they share at
+    # least facet-min-shared significant words with it AND those cover at
+    # least facet-min-overlap of the facet's own significant words.
+    facet-min-shared: ${EDRAK_EVIDENCE_STANCE_FACET_MIN_SHARED:2}
+    facet-min-overlap: ${EDRAK_EVIDENCE_STANCE_FACET_MIN_OVERLAP:0.25}
+    # ADR-103 E (A-12): how often the sweep re-runs a check whose recall failed.
+    recall-retries: ${EDRAK_EVIDENCE_STANCE_RECALL_RETRIES:5}
+  # ADR-102 part C (V164): a pain under investigation is weighed as a set of
+  # competing hypotheses (the expert's pain version and any revision; each Helix
+  # alternative and challenge) from the validated evidence stances only, and the
+  # INVESTIGATE move asks the question that best separates the leading ones, with
+  # its rationale; once one is established, it stops investigating that pain and
+  # says why. Each re-weighing is kept as a HYP- snapshot. enabled=false is the
+  # kill switch (the move in line, as before); areas scopes it, comma-separated
+  # area codes: empty here (every area, for dev and tests); production's compose
+  # files default it to food-surplus.
+  hypothesis-steering:
+    enabled: ${EDRAK_HYPOTHESIS_STEERING:true}
+    areas: ${EDRAK_HYPOTHESIS_STEERING_AREAS:}
+    establish-support: ${EDRAK_HYPOTHESIS_STEERING_ESTABLISH_SUPPORT:2}
+    establish-margin: ${EDRAK_HYPOTHESIS_STEERING_ESTABLISH_MARGIN:2}
+    # ADR-103 E (A-10): ESTABLISHED needs validations by this many distinct people,
+    # none the pain's proposer or testimony owner (standing rules count as one).
+    establish-validators: ${EDRAK_HYPOTHESIS_STEERING_ESTABLISH_VALIDATORS:2}
+  # ADR-036 amendment 2: a quote still unbound once its conversation is over is
+  # judged with the reason, on a timer. judge-after bounds the wait for a seal
+  # that may never come; a judgement is cleared by any later seal that holds
+  # the words. The pass never changes an object or a confirmation.
+  provenance:
+    judge-after: ${EDRAK_PROVENANCE_JUDGE_AFTER:P7D}
+    judging:
+      enabled: ${EDRAK_PROVENANCE_JUDGING_ENABLED:true}
+      interval: ${EDRAK_PROVENANCE_JUDGING_INTERVAL:PT1H}
+  # ADR-107 stage 1 (owner, 27 November 2026): EdrakQi composes each experience and its assembly from the
+  # confirmed record around a core pain (origin COMPOSED, a CPS- composition). It only proposes. Both switches off
+  # until the owner's go: enabled composes for pains ruled core from `since` on (this start when not set); backlog
+  # reaches every core pain on the record. At most per-run compositions are written each run.
+  composition:
+    enabled: ${EDRAK_COMPOSE_FROM_KERNELS:false}
+    backlog: ${EDRAK_COMPOSE_BACKLOG:false}
+    per-run: ${EDRAK_COMPOSE_PER_RUN:10}
+    interval: ${EDRAK_COMPOSE_INTERVAL:PT15M}
+    since: ${EDRAK_COMPOSE_SINCE:}
+    # ADR-107 D: a capability's confirmation or retirement re-draws the designs it touches. Owner's go.
+    redraw: ${EDRAK_COMPOSE_REDRAW:false}
+  # ADR-107 B: what composition left open is asked of Nawaar (KRQ-). Owner's go.
+  kernel-requests:
+    enabled: ${EDRAK_KERNEL_REQUESTS:false}
+    per-session-per-day: ${EDRAK_KERNEL_REQUEST_PER_SESSION_PER_DAY:3}
+    deliver-per-run: ${EDRAK_KERNEL_REQUEST_DELIVER_PER_RUN:10}
+    lapses-after: ${EDRAK_KERNEL_REQUEST_LAPSES_AFTER:P14D}
+  opportunity:
+    # D-10 (owner, 14 October 2026): a demanded experience is a candidate with a
+    # confirmed pain, a challenge, and this many experts from separate sealed
+    # directed sessions. Configuration, not governed, until an enterprise
+    # authority confirms the threshold.
+    min-experts: ${EDRAK_OPPORTUNITY_MIN_EXPERTS:2}
+    # Or customer demand (ADR-072, owner, 17 October 2026): this many distinct
+    # persons Labeeb brought a confirmed pain related to the experience from.
+    # Either path meets the demand check; a confirmed pain and a challenge are
+    # still required. Configuration, not governed; the owner may change it.
+    min-customers: ${EDRAK_OPPORTUNITY_MIN_CUSTOMERS:3}
+    # The similarity at or above which a demanded experience is the same demand
+    # as one already captured (in another domain or this one) and folds into it.
+    match-min-score: ${EDRAK_OPPORTUNITY_MATCH_MIN_SCORE:0.8}
+    # Opportunities are offered to the builder, as build requests are.
+    addressed-to: ${EDRAK_BUILDER_AGENT:labeeb}
+    # ADR-076: EdrakQi carries a confirmed pain forward. The candidate rule is
+    # applied again on this timer as well as on every event it counts, and a
+    # confirmed pain with demand (the thresholds above) that no experience is
+    # related to, once it has settled, is composed into a new candidate
+    # experience and negotiated. On by default: it only proposes, never confirms.
+    sweep:
+      enabled: ${EDRAK_OPPORTUNITY_SWEEP_ENABLED:true}
+      interval: ${EDRAK_OPPORTUNITY_SWEEP_INTERVAL:PT1H}
+      cap: ${EDRAK_OPPORTUNITY_SWEEP_CAP:10}
+      settle: ${EDRAK_OPPORTUNITY_PAIN_SETTLE:PT1H}
+  # ADR-093: the manufacturing engine. For each confirmed experience not yet
+  # handed over it names what blocks it and whom it waits on (a task per
+  # blocker, on the Manufacturing desk), drafts the journey from the confirmed
+  # transaction pattern, puts Helix's drafts of the missing facets in front of
+  # the area's expert (asking Helix only for what no suggestion fits, within the
+  # automatic allowance), suggests who owns each gap, runs the critic and asks
+  # the constitutional gate once nothing else blocks. It wakes on the record's
+  # changes and on this timer. On by default: it drafts and asks, and confirms
+  # nothing. A task waiting longer than nudge-after is raised again on "What
+  # needs you"; nothing is ever sent outside EdrakQi.
+  manufacturing:
+    # ADR-103 amendment 1 (owner, 9 November 2026): completion no longer needs a
+    # second person to confirm the chosen design's decision (DEC-); the choice
+    # stands while its decision is not rejected or superseded. true restores
+    # ADR-103 as first deployed.
+    design-approval:
+      second-person: ${EDRAK_GATE_DESIGN_SECOND_APPROVAL:false}
+    enabled: ${EDRAK_MANUFACTURING_ENABLED:true}
+    interval: ${EDRAK_MANUFACTURING_SWEEP_INTERVAL:PT1H}
+    initial-delay: ${EDRAK_MANUFACTURING_SWEEP_INITIAL_DELAY:PT5M}
+    cap: ${EDRAK_MANUFACTURING_SWEEP_CAP:25}
+    nudge-after: ${EDRAK_MANUFACTURING_NUDGE_AFTER:P2D}
+    helix-drafts: ${EDRAK_MANUFACTURING_HELIX_DRAFTS:true}
+    helix-patience: ${EDRAK_MANUFACTURING_HELIX_PATIENCE:PT5S}
+    draft-assembly: ${EDRAK_MANUFACTURING_DRAFT_ASSEMBLY:true}
+    sweep:
+      enabled: ${EDRAK_MANUFACTURING_ENABLED:true}
+  # ADR-100 part C (V159): the manufacturing engine drafts an experience's
+  # design alternatives from the record (the journey as drawn, confirmed
+  # solutions, Helix's ALTERNATIVE suggestions) and compares them again when
+  # the pain version in force changes. On by default: it only proposes and
+  # compares; a person chooses one or sets one aside, with a reason. false
+  # is the kill switch (no drafting, no JUDGE_ALTERNATIVES move). areas is the
+  # scoped launch, comma-separated area codes: empty here (every area, for
+  # dev and tests); production's compose files default it to food-surplus.
+  design-alternatives:
+    draft: ${EDRAK_MANUFACTURING_DRAFT_ALTERNATIVES:true}
+    most: ${EDRAK_MANUFACTURING_ALTERNATIVES_MOST:5}
+    areas: ${EDRAK_MANUFACTURING_DRAFT_ALTERNATIVES_AREAS:}
+  # Fix 4 (ADR-074): EdrakQi negotiates the candidate it composed with Labeeb
+  # (the people who met the pain) and Nawaar (the domain). The agents below are
+  # used only when no agent observed the pain or holds a session in its area.
+  negotiation:
+    customer-agent: ${EDRAK_NEGOTIATION_CUSTOMER_AGENT:${EDRAK_BUILDER_AGENT:labeeb}}
+    domain-agent: ${EDRAK_NEGOTIATION_DOMAIN_AGENT:nawaar}
+    max-rounds: ${EDRAK_NEGOTIATION_MAX_ROUNDS:8}
+    expire-after: ${EDRAK_NEGOTIATION_EXPIRE_AFTER:P30D}
+    # A party no session has heard within this wait (Nawaar while it is not
+    # connected) is recorded absent; the parties present agree without it.
+    domain-wait: ${EDRAK_NEGOTIATION_DOMAIN_WAIT:P3D}
+  # Words said and never proposed (owner, 19 October 2026): EdrakQi reads a
+  # relationship session's people's turns for a pain, a transaction pattern, a
+  # solution or knowledge no proposal of the session cites, and asks the agent
+  # to propose it in the person's words. On by default: it only asks, never
+  # proposes. With model on, EdrakQi's conversation model reads the new turns
+  # (nothing above model-ceiling is sent to it); off, failing or slow, bilingual
+  # cue phrases find the sentence instead. At most cap findings per look.
+  # EdrakQi calls the builder (ADR-101, owner 3 Nov 2026): a signed notice is
+  # POSTed to the builder's endpoint when a build request is issued, withdrawn
+  # or goes LIVE; the builder then fetches the package with edrak.build_request.
+  # Off while url is empty. With url set, secret (>= 32 bytes) is required and
+  # url must be https outside the local/test profiles, or startup fails. The
+  # secret comes from the environment file and is never logged or returned.
+  # 2xx = delivered; otherwise retried after initial-backoff doubling up to
+  # max-backoff, and PARKED after max-attempts (an admin retries it).
+  builder-callback:
+    url: ${EDRAK_BUILDER_CALLBACK_URL:}
+    secret: ${EDRAK_BUILDER_CALLBACK_SECRET:}
+    connect-timeout: ${EDRAK_BUILDER_CALLBACK_CONNECT_TIMEOUT:PT5S}
+    request-timeout: ${EDRAK_BUILDER_CALLBACK_REQUEST_TIMEOUT:PT10S}
+    max-attempts: ${EDRAK_BUILDER_CALLBACK_MAX_ATTEMPTS:10}
+    initial-backoff: ${EDRAK_BUILDER_CALLBACK_INITIAL_BACKOFF:PT30S}
+    max-backoff: ${EDRAK_BUILDER_CALLBACK_MAX_BACKOFF:PT1H}
+    poll-every: ${EDRAK_BUILDER_CALLBACK_POLL_EVERY:PT15S}
+  # Helix, the advisor. Configured only when both the product id and the key
+  # are set; neither has a default. The key comes from the environment file.
+  helix:
+    base-url: ${EDRAK_HELIX_BASE_URL:https://api.helixcanvas.ai}
+    product-id: ${EDRAK_HELIX_PRODUCT_ID:}
+    api-key: ${EDRAK_HELIX_API_KEY:}
+    # What EdrakQi would tell Helix (owner, 18 October 2026): confirmed pains
+    # and experiences, how people answered Helix's suggestions, and which of
+    # its proposals they confirmed or rejected — never a person's quoted
+    # words, a person key or a session. Queued locally for the owner to read,
+    # hold, discard and export; sending is data egress, the owner's decision,
+    # off by default. Sent as a message in the subject's Helix thread
+    # (ADR-053 amendment 4).
+    feedback:
+      queue-enabled: ${EDRAK_HELIX_FEEDBACK_QUEUE_ENABLED:true}
+      send-enabled: ${EDRAK_HELIX_FEEDBACK_SEND_ENABLED:false}
+      ceiling: ${EDRAK_HELIX_FEEDBACK_CEILING:INTERNAL}
+      max-per-hour: ${EDRAK_HELIX_FEEDBACK_MAX_PER_HOUR:20}
+      decided-every: ${EDRAK_HELIX_FEEDBACK_DECIDED_EVERY:PT15M}
+    # One Helix thread per experience and pain (ADR-053 amendment 4, owner
+    # 20 October 2026): asks and feedback about a subject continue its thread,
+    # so Helix remembers what it suggested and what people did with it. Off:
+    # one thread per ask, as before.
+    threads:
+      stateful: ${EDRAK_HELIX_THREADS_STATEFUL:false}
+      max-messages: ${EDRAK_HELIX_THREADS_MAX_MESSAGES:30}
+
+logging:
+  pattern:
+    level: "%5p [${spring.application.name:},%X{correlationId:-},%X{traceId:-},%X{spanId:-}]"
+  level:
+    # The keep-alive pings every MCP session, and one with no listening stream
+    # open fails at once ("Stream unavailable") — routine for an agent that
+    # never opens one, and a WARN per session per interval otherwise.
+    io.modelcontextprotocol.util.KeepAliveScheduler: ERROR
