@@ -76,7 +76,12 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 - **Authority.** An authority map says who may confirm what in which area: the Knowledge Office over everything, domain experts over their area's pains and knowledge, and capability owners over capabilities (`aspectauthority/`, `governance/`, `authorityshadow/`). Specific owner rulings delegate some confirmations to Helix.
 - **The Constitution.** EOC-001 (`constitution/`) is a versioned set of principles. Amending it is itself a governed act with notice. The critic enforces it.
 - **Testimony versus reading.** A person's words are evidence. An agent speaking for itself is not. EdrakQi distinguishes the two in every turn it stores.
-- **Classification and clearance.** Records carry a classification (PUBLIC → RESTRICTED). Callers see only what their clearance allows, and data above the managed ceiling is never sent to an external embedding or model service.
+- **Classification and clearance.** Records carry a classification (PUBLIC → RESTRICTED). Callers see only what their clearance allows. Paths that send material to a model outside ISC are held to a ceiling, INTERNAL by default:
+  - embedding for semantic projection (`ProjectionCeiling`, managed providers only);
+  - requests to Helix (`edrak.enrichment.ceiling`);
+  - the constitutional gate's model advice (`advice-ceiling`).
+
+  **Exception in this snapshot (F-014):** the console chat's conversation model has no outbound ceiling. Whatever the person is cleared to read can reach that model, whichever provider is selected. The same holds for the calls that share that model: chat titles, pain placement (`ModelPainPlacement`) and the Arabic translation pass. Production runs the chat on ISC's own model (LabeebLLM). Moving to an outside provider needs Knowledge Office approval. A fix is written but not yet merged: under an outside provider, the chat reads as its caller capped at INTERNAL. Two more paths reach the same model without a ceiling and are open: `ConsistencyCheck` and `ModelDirectiveComposer`, both through `DirectiveModel`. What a person types is not classified and reaches the model they chose. The projection ceiling states the same limit for a typed question.
 - **Audit.** Every read of people's conversations is recorded. The **Wire** (`wire/`) logs every packet on every channel, and every agent action is in the activity log.
 - **Standing rules** (`standingrule/`) can confirm routine knowledge automatically, per area. They run in dry-run first.
 
