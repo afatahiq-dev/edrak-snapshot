@@ -270,6 +270,13 @@ edrak:
       titles:
         enabled: ${EDRAK_CONSOLE_CHAT_TITLES:true}
         backfill: ${EDRAK_CONSOLE_CHAT_TITLES_BACKFILL:200}
+      # F-014: the most sensitive classification the conversation's model is shown when it runs outside ISC. A
+      # person cleared above it reads through the chat as one cleared to it; titles, pain placement and the Arabic
+      # pass are held to it too. ISC's own models (own-providers) carry no ceiling. Raising `outside`, or naming
+      # another provider as ISC's own, is Compliance's decision.
+      ceiling:
+        outside: ${EDRAK_CONSOLE_CHAT_CEILING:INTERNAL}
+        own-providers: ${EDRAK_CONSOLE_CHAT_OWN_PROVIDERS:labeeb,unified}
       openai:
         base-url: ${EDRAK_OPENAI_BASE_URL:https://api.openai.com/v1}
         api-key: ${OPENAI_API_KEY:}

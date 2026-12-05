@@ -62,6 +62,7 @@ public class ConsoleChatTitles {
         return t;
     });
     private volatile Function<String, ConsoleChatSession> loaded = id -> null;
+    private volatile OutboundChatCeiling ceiling;
 
     public ConsoleChatTitles(ObjectProvider<ConversationModel> model, JdbcTemplate jdbc, ObjectMapper json,
                              @Value("${edrak.console.chat.titles.enabled:true}") boolean enabled,
@@ -71,6 +72,20 @@ public class ConsoleChatTitles {
         this.json = json;
         this.enabled = enabled;
         this.backfill = Math.max(0, backfill);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void ceiling(OutboundChatCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
+    /**
+     * Whether a chat's words may be shown to the model answering now (F-014). A chat ISC's own model carried stays
+     * with ISC: under a model outside it, such a chat is named from its first words, not by the model.
+     */
+    private boolean mayAsk(String carriedBy) {
+        var held = ceiling;
+        return held == null || held.now() == null || carriedBy == null || held.isOutside(carriedBy);
     }
 
     /** The chats the service holds in memory, so a title given here is the one its next save writes. */
@@ -84,7 +99,8 @@ public class ConsoleChatTitles {
                 || !asked.add(session.getId())) {
             return;
         }
-        worker.submit(() -> name(session.getId(), session, words));
+        var carriedBy = session.getProvenance() == null ? null : session.getProvenance().provider();
+        worker.submit(() -> name(session.getId(), session, words, carriedBy));
     }
 
     /** Once, when the service is up: the chats held without a name, named from their first words. */
@@ -97,10 +113,11 @@ public class ConsoleChatTitles {
             List<String[]> unnamed;
             try {
                 unnamed = jdbc.query("""
-                        SELECT id, transcript::text AS transcript FROM console_chat
+                        SELECT id, transcript::text AS transcript, model_provider FROM console_chat
                         WHERE (purpose IS NULL OR btrim(purpose) = '') AND statements > 0
                         ORDER BY opened_at DESC LIMIT ?""",
-                        (rs, i) -> new String[]{rs.getString("id"), rs.getString("transcript")}, backfill);
+                        (rs, i) -> new String[]{rs.getString("id"), rs.getString("transcript"), rs.getString("model_provider")},
+                        backfill);
             } catch (RuntimeException failure) {
                 log.warn("Unnamed console chats were not read: {}", failure.getMessage());
                 return;
@@ -108,7 +125,7 @@ public class ConsoleChatTitles {
             var named = 0;
             for (var row : unnamed) {
                 var words = firstWords(row[1]);
-                if (words != null && asked.add(row[0]) && name(row[0], loaded.apply(row[0]), words)) {
+                if (words != null && asked.add(row[0]) && name(row[0], loaded.apply(row[0]), words, row[2])) {
                     named++;
                 }
             }
@@ -125,8 +142,8 @@ public class ConsoleChatTitles {
         done.await(30, TimeUnit.SECONDS);
     }
 
-    private boolean name(String id, ConsoleChatSession session, String words) {
-        var title = ask(id, words);
+    private boolean name(String id, ConsoleChatSession session, String words, String carriedBy) {
+        var title = mayAsk(carriedBy) ? ask(id, words) : null;
         if (title == null) {
             title = fromWords(words);
         }

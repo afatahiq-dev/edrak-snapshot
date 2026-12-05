@@ -220,12 +220,20 @@ public class GovernanceInSessionService {
         }
     }
 
+    /**
+     * The domains a refused act's object belongs to, so AUTHORITY_REQUIRED is routed to the function that owns them:
+     * a knowledge entry's newest version, or a relationship's own domains (a contradiction being resolved). Before
+     * 4 December 2026 a relationship was routed with none, and so to nobody in particular (F-013).
+     */
     private List<String> domainsOf(String publicId) {
         try {
             if (publicId != null && publicId.startsWith("KN-")) {
                 return knowledgeEntries.findByPublicId(publicId)
                         .flatMap(e -> knowledgeVersions.findByEntryIdOrderByVersionAsc(e.getId()).stream().reduce((a, b) -> b))
                         .map(KnowledgeVersion::getDomainCodes).orElse(List.of());
+            }
+            if (publicId != null && publicId.startsWith("REL-")) {
+                return relationships.require(publicId).getDomainCodes();
             }
         } catch (RuntimeException ignored) {
             // routing without domains is still routing

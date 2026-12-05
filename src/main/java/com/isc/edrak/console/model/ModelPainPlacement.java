@@ -35,6 +35,12 @@ public class ModelPainPlacement implements PainPlacement {
 
     private final ObjectProvider<ConversationModel> model;
     private final ObjectMapper json;
+    private com.isc.edrak.console.OutboundChatCeiling ceiling;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void ceiling(com.isc.edrak.console.OutboundChatCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
 
     public ModelPainPlacement(ObjectProvider<ConversationModel> model, ObjectMapper json) {
         this.model = model;
@@ -45,6 +51,23 @@ public class ModelPainPlacement implements PainPlacement {
     public boolean available() {
         var client = model.getIfAvailable();
         return client != null && client.configured();
+    }
+
+    /**
+     * Pains above the conversation model's ceiling are not sent to it when it runs outside ISC (F-014): nothing is
+     * placed, and the composition says no step was found to remove them, as it does when no model answers.
+     * Unclassified is not "public": under a ceiling it is not sent either.
+     */
+    @Override
+    public List<Placed> place(String experienceName, List<StepView> steps, List<PainView> pains,
+                              com.isc.edrak.common.Classification classification) {
+        var held = ceiling == null ? null : ceiling.now();
+        if (held != null && (classification == null || !held.isAtLeastAsSensitiveAs(classification))) {
+            log.info("Pains of {} ({}) were not sent to the conversation model to be placed: it runs outside ISC and its "
+                    + "ceiling is {}", experienceName, classification, held);
+            return List.of();
+        }
+        return place(experienceName, steps, pains);
     }
 
     @Override

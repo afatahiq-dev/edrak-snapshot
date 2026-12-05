@@ -36,6 +36,15 @@ public interface PainPlacement {
      */
     List<Placed> place(String experienceName, List<StepView> steps, List<PainView> pains);
 
+    /**
+     * The same, told how sensitive the pains are, so a placement that sends them somewhere can hold them to that
+     * place's ceiling (F-014). One that sends them nowhere places them as {@link #place} does.
+     */
+    default List<Placed> place(String experienceName, List<StepView> steps, List<PainView> pains,
+                               com.isc.edrak.common.Classification classification) {
+        return place(experienceName, steps, pains);
+    }
+
     /** Whether anything stands behind {@link #place}; the composition says so when nothing does. */
     boolean available();
 

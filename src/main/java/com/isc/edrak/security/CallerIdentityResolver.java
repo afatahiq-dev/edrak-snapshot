@@ -25,6 +25,14 @@ public class CallerIdentityResolver {
     static final String CLAIM_CLEARANCE = "clearance";
     static final String CLAIM_SCOPE = "scope";
 
+    /**
+     * A request may ask to be answered as if its caller were cleared no higher than this (F-014): the console chat
+     * sends it on the tools it calls on EdrakQi's own MCP when the model it will show the answers to runs outside ISC.
+     * It only ever lowers a clearance — anyone may read less than they are entitled to — and a value that is not a
+     * classification lowers it to PUBLIC, the least, rather than being ignored.
+     */
+    public static final String HEADER_CLEARANCE_CEILING = "X-Edrak-Clearance-Ceiling";
+
     public CallerIdentity current() {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) {
@@ -87,13 +95,32 @@ public class CallerIdentityResolver {
                 agentId == null || agentId.isBlank() ? ActorType.HUMAN : ActorType.AGENT,
                 agentId,
                 function(jwt),
-                clearance(jwt),
+                withinAskedCeiling(clearance(jwt)),
                 scopes(jwt));
     }
 
     private String function(Jwt jwt) {
         var function = jwt.getClaimAsString(CLAIM_FUNCTION);
         return function == null || function.isBlank() ? "UNASSIGNED" : function.trim().toUpperCase();
+    }
+
+    /** The clearance, lowered to the ceiling the current request asks for ({@link #HEADER_CLEARANCE_CEILING}); never raised. */
+    static Classification withinAskedCeiling(Classification clearance) {
+        var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet)) {
+            return clearance;
+        }
+        var asked = servlet.getRequest().getHeader(HEADER_CLEARANCE_CEILING);
+        if (asked == null || asked.isBlank()) {
+            return clearance;
+        }
+        Classification ceiling;
+        try {
+            ceiling = Classification.valueOf(asked.strip().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException unreadable) {
+            ceiling = Classification.PUBLIC;
+        }
+        return clearance.isAtLeastAsSensitiveAs(ceiling) ? ceiling : clearance;
     }
 
     private Classification clearance(Jwt jwt) {

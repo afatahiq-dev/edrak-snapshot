@@ -45,6 +45,7 @@ public class ConsoleTranslationService {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final Clock clock;
+    private OutboundChatCeiling ceiling;
     private final java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(30)).build();
 
     public ConsoleTranslationService(ObjectProvider<ConversationModel> model, ObjectProvider<com.isc.edrak.semantic.bilingual.Translator> inBoundary,
@@ -65,6 +66,28 @@ public class ConsoleTranslationService {
         this.jdbc = jdbc;
         this.json = json;
         this.clock = clock;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void ceiling(OutboundChatCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
+    /**
+     * The words a person reads are shown to the conversation's model to be translated; under a model outside ISC, a
+     * person cleared above its ceiling may be reading what does not leave ISC (F-014), and the text carries no
+     * classification to tell. Nor does a rendering made for nobody in particular. Those go to ISC's own renderers only.
+     */
+    private boolean heldWithinIsc(com.isc.edrak.security.CallerIdentity caller) {
+        var held = ceiling;
+        return held != null && held.now() != null && (caller == null || held.above(caller));
+    }
+
+    /** Thrown by {@link #ask} instead of sending to a model outside ISC; the batch is rendered within ISC instead. */
+    private static final class HeldWithinIsc extends RuntimeException {
+        HeldWithinIsc() {
+            super("held within ISC", null, false, false);
+        }
     }
 
     /**
@@ -93,6 +116,9 @@ public class ConsoleTranslationService {
         var client = model.getIfAvailable();
         if (client == null || !client.configured()) {
             return "";
+        }
+        if (heldWithinIsc(caller)) {
+            throw new HeldWithinIsc();
         }
         if (!"anthropic".equals(client.provider()) || properties.apiKey() == null || properties.apiKey().isBlank()) {
             var message = client.complete(new ConversationModel.Request(system,
@@ -293,8 +319,8 @@ public class ConsoleTranslationService {
                     var a = new LinkedHashMap<String, String>();
                     var b = new LinkedHashMap<String, String>();
                     for (var i = 0; i < half.size(); i++) (i < half.size() / 2 ? a : b).put(half.get(i).getKey(), half.get(i).getValue());
-                    result.putAll(translateBatch(a, lang));
-                    result.putAll(translateBatch(b, lang));
+                    result.putAll(translateBatch(a, lang, caller));
+                    result.putAll(translateBatch(b, lang, caller));
                     return result;
                 }
                 var only = batch.entrySet().iterator().next();
@@ -336,6 +362,8 @@ public class ConsoleTranslationService {
             }
         } catch (ModelUnavailableException silent) {
             throw silent;
+        } catch (HeldWithinIsc held) {
+            result.putAll(withinIsc(batch, lang));
         } catch (RuntimeException failure) {
             var why = failure.getMessage();
             if (policy.meansLater(why)) {
@@ -344,6 +372,37 @@ public class ConsoleTranslationService {
                 throw new ModelUnavailableException(why);
             }
             log.warn("Translation batch of {} item(s) failed: {}", batch.size(), why);
+        }
+        return result;
+    }
+
+    /**
+     * A batch rendered by the in-boundary translator alone (Modern Standard Arabic rather than Iraqi): what is
+     * held within ISC is still read in Arabic, and what nothing within ISC renders stays as it was written.
+     */
+    private Map<String, String> withinIsc(Map<String, String> batch, String lang) {
+        var result = new LinkedHashMap<String, String>();
+        var translator = inBoundary.getIfAvailable();
+        if (translator == null || !"ar".equals(lang)) {
+            log.info("Translation: {} sentence(s) left as written — held within ISC and nothing within it renders {}",
+                    batch.size(), lang);
+            return result;
+        }
+        var keys = new ArrayList<>(batch.keySet());
+        try {
+            var rendered = translator.translate(keys.stream().map(batch::get).toList(), "en", "ar");
+            var now = Timestamp.from(clock.instant());
+            for (var i = 0; i < keys.size() && i < rendered.size(); i++) {
+                var tr = rendered.get(i);
+                if (tr != null && !tr.isBlank() && !tr.equals(batch.get(keys.get(i)))) {
+                    result.put(keys.get(i), tr);
+                    jdbc.update("INSERT INTO console_translation (source_hash, lang, source, translated, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                            keys.get(i), lang, batch.get(keys.get(i)), tr, now);
+                }
+            }
+        } catch (RuntimeException failure) {
+            log.warn("Translation: {} sentence(s) held within ISC were not rendered by the in-boundary translator: {}",
+                    batch.size(), failure.getMessage());
         }
         return result;
     }

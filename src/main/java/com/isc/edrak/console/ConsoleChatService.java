@@ -218,6 +218,8 @@ public class ConsoleChatService {
     private final AtomicLong sequence = new AtomicLong();
     /** Names a chat after its topic from the person's first words (the owner, 4 December 2026). */
     private ConsoleChatTitles titles;
+    /** The ceiling on what an outside model is shown (F-014); null in narrow tests, where nothing is held back. */
+    private OutboundChatCeiling ceiling;
     private volatile int port;
 
     public ConsoleChatService(ConsoleChatProperties properties, ObjectProvider<com.isc.edrak.console.model.ConversationModel> model,
@@ -664,6 +666,40 @@ public class ConsoleChatService {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void ceiling(OutboundChatCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
+    /**
+     * Whom this turn reads as (F-014). Under ISC's own model, the caller. Under a model outside ISC, a caller cleared
+     * above the ceiling reads as one cleared to it, so nothing above it is fetched to be shown to that model.
+     *
+     * <p>A chat ISC's own model has carried may already hold, in its history, what this caller read above the
+     * ceiling; the history goes with every turn, so such a chat does not continue under an outside model. The person
+     * is told, and starts a new chat. Null means the turn is refused and the person has been told.
+     */
+    private CallerIdentity readingAs(ConsoleChatSession session, CallerIdentity caller, Consumer<ChatEvent> emit) {
+        if (ceiling == null || !ceiling.above(caller)) {
+            return caller;
+        }
+        var carriedBy = session.getProvenance() == null ? null : session.getProvenance().provider();
+        if (carriedBy != null && !ceiling.isOutside(carriedBy) && !session.history().isEmpty()) {
+            log.info("Console chat {}: not continued under {} — ISC's own model ({}) carried it and its reader is cleared "
+                    + "above {}", session.getId(), ceiling.providerNow(), carriedBy, ceiling.outside());
+            emit.accept(ChatEvent.of("error", "message", HELD_WITHIN_ISC, "code", "HELD_WITHIN_ISC"));
+            return null;
+        }
+        return ceiling.capped(caller);
+    }
+
+    /**
+     * Said when a chat ISC's own model carried would continue under a model outside ISC. No model or service is named
+     * (see {@link #inOurOwnWords(String)}); what to do is.
+     */
+    static final String HELD_WITHIN_ISC = "This conversation was held within ISC and may carry material that does not "
+            + "leave it, so it cannot continue with the model now chosen. Start a new chat to continue.";
+
     /** Renames the conversation for its person; nothing on the record changes. */
     public ConsoleChatSession rename(String id, String purpose, CallerIdentity caller) {
         var session = get(id, caller);
@@ -1046,6 +1082,10 @@ public class ConsoleChatService {
         }
         try {
             resume(session, caller);
+            caller = readingAs(session, caller, emit);
+            if (caller == null) {
+                return;
+            }
             language = openingLanguage(language, session.isAgentCounterpart() ? null : caller.subject());
             session.language(language);
             session.consult(consultTools());
@@ -1877,6 +1917,10 @@ public class ConsoleChatService {
         }
         try {
             resume(session, caller);
+            caller = readingAs(session, caller, emit);
+            if (caller == null) {
+                return;
+            }
             session.consult(consultTools());
             if (session.isAgentCounterpart()) {
                 var relayed = relayFunction != null && !relayFunction.isBlank();
@@ -2512,6 +2556,13 @@ public class ConsoleChatService {
                 .endpoint("/mcp")
                 .connectTimeout(Duration.ofSeconds(10))
                 .requestBuilder(HttpRequest.newBuilder().header("Authorization", "Bearer " + token))
+                // Read per request, not per connection: a chat outlives a switch of model (F-014).
+                .httpRequestCustomizer((request, method, uri, body, context) -> {
+                    var held = ceiling == null ? null : ceiling.now();
+                    if (held != null) {
+                        request.header(OutboundChatCeiling.HEADER, held.name());
+                    }
+                })
                 .build();
         var client = McpClient.sync(transport)
                 .clientInfo(new McpSchema.Implementation("edrakqi-console-chat", "1"))

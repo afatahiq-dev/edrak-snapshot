@@ -284,7 +284,8 @@ public class KernelComposer {
                     s.produces())).toList();
             var painViews = cluster.stream().map(p -> new PainPlacement.PainView(p.pain(), p.statement(), p.feltBy()))
                     .toList();
-            placed = PainPlacement.held(placer.place(name, stepViews, painViews), stepViews, painViews);
+            placed = PainPlacement.held(placer.place(name, stepViews, painViews, classification(cluster, draft)),
+                    stepViews, painViews);
         }
         var removedBy = new LinkedHashMap<String, String>();
         placed.forEach(p -> p.pains().forEach(r -> removedBy.put(r, p.step())));
