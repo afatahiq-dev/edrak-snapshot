@@ -33,7 +33,7 @@ The agents propose; people (or Helix, where delegated) confirm. **An agent never
 
 ## 4. The things EdrakQi holds
 
-Every canonical object has a public identifier with a prefix, is **versioned** (a change is a new version, never an overwrite), and moves through a lifecycle, typically `PROPOSED → CONFIRMED`, or `REJECTED`, `WITHDRAWN`, `ARCHIVED`, `MERGED` or `SUPERSEDED`.
+Every canonical object has a public identifier with a prefix, is **versioned** (a change is a new version, never an overwrite; since V187 the database itself refuses an `UPDATE` that changes a version row's content, letting only its lifecycle columns move), and moves through a lifecycle, typically `PROPOSED → CONFIRMED`, or `REJECTED`, `WITHDRAWN`, `ARCHIVED`, `MERGED` or `SUPERSEDED`.
 
 | Prefix | Object | What it is |
 |---|---|---|
@@ -90,7 +90,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 
 ## 7. Memory and recall
 
-- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 180 files numbered V001 to V186; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
+- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 181 files numbered V001 to V187; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
 - **A transactional outbox** (`outbox/`) projects changes to:
   - **Qdrant**, the semantic index: embeddings of knowledge and experiences, used for similarity recall. It is a projection and can be rebuilt from PostgreSQL.
   - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.

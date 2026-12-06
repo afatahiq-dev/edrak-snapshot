@@ -47,18 +47,18 @@ public class KnowledgeDomainVersion {
     @Column(nullable = false, updatable = false)
     private long version;
 
-    @Column(nullable = false)
+    @Column(nullable = false, updatable = false)
     private String name;
 
-    @Column(nullable = false)
+    @Column(nullable = false, updatable = false)
     private String description;
 
     @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(nullable = false)
+    @Column(nullable = false, updatable = false)
     private List<String> aliases = List.of();
 
     @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(name = "confirmation_authorities", nullable = false)
+    @Column(name = "confirmation_authorities", nullable = false, updatable = false)
     private List<String> confirmationAuthorities = List.of();
 
     /**
@@ -68,7 +68,7 @@ public class KnowledgeDomainVersion {
      * other change of governance.
      */
     @Enumerated(EnumType.STRING)
-    @Column(name = "kind", nullable = false, length = 16)
+    @Column(name = "kind", nullable = false, updatable = false, length = 16)
     private DomainKind kind = DomainKind.BUSINESS;
 
     @Enumerated(EnumType.STRING)
@@ -76,25 +76,25 @@ public class KnowledgeDomainVersion {
     private LifecycleState state;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, updatable = false)
     private Classification classification;
 
     @Column(name = "authority_level", nullable = false)
     private int authorityLevel;
 
-    @Column(name = "owner_function")
+    @Column(name = "owner_function", updatable = false)
     private String ownerFunction;
 
-    @Column(name = "effective_from")
+    @Column(name = "effective_from", updatable = false)
     private LocalDate effectiveFrom;
 
     @Column(name = "effective_to")
     private LocalDate effectiveTo;
 
-    @Column(name = "content_hash", nullable = false)
+    @Column(name = "content_hash", nullable = false, updatable = false)
     private String contentHash;
 
-    @Column(name = "supersedes_version")
+    @Column(name = "supersedes_version", updatable = false)
     private Long supersedesVersion;
 
     @Column(name = "created_by", nullable = false, updatable = false)

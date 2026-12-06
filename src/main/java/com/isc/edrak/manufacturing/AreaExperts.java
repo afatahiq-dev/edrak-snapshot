@@ -157,7 +157,9 @@ public class AreaExperts {
      * Gives a named actor validation actions in an area (ADR-103 amendment 2, Q1/Q2): a person, or an agent such as
      * Nawaar by its agent id. Names the actor first when not named. The authority source, who authorized and the
      * effective period are kept on the naming and in the audit; revocation is {@link #remove}. Only a person who may
-     * validate in the area authorizes; an agent never does. Replaces the actions an earlier authorization gave.
+     * validate in the area authorizes; an agent never does. A new authorization replaces the actions an earlier one gave
+     * without rewriting it: the earlier grant's row is closed and kept, and a new row, pointing back at it through
+     * {@code supersedes}, holds the new grant (C-04).
      */
     @Transactional
     public AreaExpert authorize(CallerIdentity caller, String area, String actor, String actorType,
@@ -196,6 +198,25 @@ public class AreaExperts {
         }
         var expert = name(caller, code, actor, null, reason == null || reason.isBlank() ? source : reason);
         var now = clock.instant();
+        // A grant once given is part of the record (C-04): a new one does not rewrite it. The standing row is closed
+        // and a new row carries the same naming forward with the new grant, pointing back at the row it replaces, so
+        // what the actor could do in the area, on what authority and since when, stays readable for every period.
+        var held = UUID.fromString(expert.id());
+        var granted = jdbc.queryForObject("SELECT authorized_at IS NOT NULL FROM area_expert WHERE id = ?",
+                Boolean.class, held);
+        if (Boolean.TRUE.equals(granted)) {
+            var next = UUID.randomUUID();
+            jdbc.update("UPDATE area_expert SET removed_at = ?, removed_by = ?, removed_reason = ? WHERE id = ?",
+                    Timestamp.from(now), caller.subject(), "Superseded by a new grant (" + next + ").", held);
+            jdbc.update("""
+                    INSERT INTO area_expert (id, domain_code, person_sub, person_name, reason, named_by, named_at,
+                        supersedes)
+                    SELECT ?, domain_code, person_sub, person_name, reason, named_by, named_at, id
+                    FROM area_expert WHERE id = ?""", next, held);
+            detail.put("supersedes", held.toString());
+            expert = new AreaExpert(next.toString(), expert.areaCode(), expert.personSub(), expert.personName(),
+                    expert.reason(), expert.namedBy(), expert.namedAt());
+        }
         jdbc.update("""
                 UPDATE area_expert SET actor_type = ?, validation_actions = ?, authority_source = ?, authorized_by = ?,
                     authorized_at = ?, effective_from = ?, effective_to = ? WHERE id = ?""", type,
