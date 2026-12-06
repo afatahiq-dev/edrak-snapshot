@@ -219,6 +219,58 @@ public class IscCapabilityService {
         return capability;
     }
 
+    public static final String ACTION_CHANGE_ACCEPTED = "CAPABILITY_CHANGE_ACCEPTED";
+    public static final String ACTION_CHANGE_DECLINED = "CAPABILITY_CHANGE_DECLINED";
+
+    /**
+     * C-05: a re-announcement of a CONFIRMED capability did not rewrite it; the change was held. The person who may
+     * decide the capability accepts it here, and it becomes what the capability says, the audit keeping both.
+     */
+    @Transactional
+    public CapabilityReference acceptHeldChange(String reference, String reason, CallerIdentity caller) {
+        return decideHeldChange(reference, reason, caller, true);
+    }
+
+    /** C-05: the held change is declined; the capability keeps what was confirmed. */
+    @Transactional
+    public CapabilityReference declineHeldChange(String reference, String reason, CallerIdentity caller) {
+        return decideHeldChange(reference, reason, caller, false);
+    }
+
+    private CapabilityReference decideHeldChange(String reference, String reason, CallerIdentity caller,
+                                                 boolean accept) {
+        var action = accept ? ACTION_CHANGE_ACCEPTED : ACTION_CHANGE_DECLINED;
+        var capability = require(reference);
+        requireDecider(caller, capability, action);
+        if (!capability.holdsChange()) {
+            throw new RefusedException("CAPABILITY_NO_HELD_CHANGE", 409, capability.getPublicId()
+                    + " holds no announced change.", "Nothing to decide.");
+        }
+        var change = capability.heldChange();
+        var detail = new java.util.LinkedHashMap<String, Object>();
+        detail.put("kind", capability.getKind().name());
+        detail.put("registryId", capability.getRegistryId());
+        detail.put("change", change);
+        detail.put("announcedBy", String.valueOf(capability.getHeldBy()));
+        detail.put("announcedAt", String.valueOf(capability.getHeldAt()));
+        detail.put("reason", String.valueOf(reason));
+        var now = clock.instant();
+        if (accept) {
+            capability.acceptHeld(now);
+        } else {
+            capability.declineHeld(now);
+        }
+        repository.saveAndFlush(capability);
+        audit.recordAllowed(caller, action, OBJECT_CAPABILITY, capability.getId(), capability.getPublicId(), null,
+                detail);
+        if (accept) {
+            outbox.record(EventType.CAPABILITY_REGISTERED, OutboxRecorder.AGGREGATE_CAPABILITY, capability.getId(),
+                    capability.getPublicId(), null, Map.of("registryId", capability.getRegistryId(),
+                            "state", capability.getState().name()));
+        }
+        return capability;
+    }
+
     /** Any live state → RETIRED, with a reason: nothing may rest on it from now on. */
     @Transactional
     public CapabilityReference retire(String reference, String reason, CallerIdentity caller) {

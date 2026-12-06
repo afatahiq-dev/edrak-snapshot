@@ -90,7 +90,7 @@ public class KnowledgeRelationship {
     protected KnowledgeRelationship() {
     }
 
-    @Column(name = "rationale")
+    @Column(name = "rationale", updatable = false)
     private String rationale;
 
     @Column(name = "resolved_in_favour_of")

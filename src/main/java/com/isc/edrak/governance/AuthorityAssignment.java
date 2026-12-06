@@ -52,7 +52,7 @@ public class AuthorityAssignment {
      * column existed keeps exactly the meaning it was given.
      */
     @Enumerated(EnumType.STRING)
-    @Column(name = "kind", nullable = false)
+    @Column(name = "kind", nullable = false, updatable = false)
     private AuthorityKind kind = AuthorityKind.CONFIRM;
 
     /**

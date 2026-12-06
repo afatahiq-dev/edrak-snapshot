@@ -99,6 +99,36 @@ public class CapabilityReference {
     @Column(name = "state_reason")
     private String stateReason;
 
+    /*
+     * C-05: what a re-announcement said of a CONFIRMED capability, held until a person who may decide it accepts or
+     * declines. The confirmed name, description, owner and classification are what the decider approved; an
+     * announcer does not rewrite them (V188).
+     */
+    @Column(name = "held_name", length = 256)
+    private String heldName;
+
+    @Column(name = "held_description")
+    private String heldDescription;
+
+    @Column(name = "held_owner_function", length = 64)
+    private String heldOwnerFunction;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "held_classification", length = 32)
+    private Classification heldClassification;
+
+    @Column(name = "held_registry_source", length = 160)
+    private String heldRegistrySource;
+
+    @Column(name = "held_registry_version", length = 64)
+    private String heldRegistryVersion;
+
+    @Column(name = "held_by", length = 160)
+    private String heldBy;
+
+    @Column(name = "held_at")
+    private Instant heldAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -215,6 +245,100 @@ public class CapabilityReference {
 
     public String getCreatedBy() {
         return createdBy;
+    }
+
+    /**
+     * What an announcement would change that the enterprise would notice — name, description, owner, classification,
+     * source — as {@code field -> {from, to}}; empty when nothing would. The registry's version stamp is bookkeeping.
+     */
+    public java.util.Map<String, java.util.Map<String, String>> differences(String name, String description,
+                                                                          String ownerFunction,
+                                                                          Classification classification,
+                                                                          String registrySource) {
+        var out = new java.util.LinkedHashMap<String, java.util.Map<String, String>>();
+        difference(out, "name", this.name, name);
+        difference(out, "description", this.description, description);
+        difference(out, "ownerFunction", this.ownerFunction, ownerFunction);
+        difference(out, "classification", this.classification == null ? null : this.classification.name(),
+                classification == null ? null : classification.name());
+        difference(out, "registrySource", this.registrySource, registrySource);
+        return out;
+    }
+
+    private static void difference(java.util.Map<String, java.util.Map<String, String>> out, String field,
+                                   String from, String to) {
+        if (!java.util.Objects.equals(from, to)) {
+            var change = new java.util.LinkedHashMap<String, String>();
+            change.put("from", from);
+            change.put("to", to);
+            out.put(field, change);
+        }
+    }
+
+    /** C-05: a CONFIRMED capability's re-announced metadata waits for a person; the confirmed values stay. */
+    public void hold(String name, String description, String ownerFunction, Classification classification,
+                     String registrySource, String registryVersion, String by, Instant at) {
+        if (state != CapabilityState.CONFIRMED) {
+            throw new IllegalStateException("Only a confirmed capability holds an announced change.");
+        }
+        this.heldName = name;
+        this.heldDescription = description;
+        this.heldOwnerFunction = ownerFunction;
+        this.heldClassification = classification;
+        this.heldRegistrySource = registrySource;
+        this.heldRegistryVersion = registryVersion;
+        this.heldBy = by;
+        this.heldAt = at;
+        this.updatedAt = at;
+    }
+
+    public boolean holdsChange() {
+        return heldAt != null;
+    }
+
+    /** The held change as {@code field -> {from, to}} against what stands now; empty when none is held. */
+    public java.util.Map<String, java.util.Map<String, String>> heldChange() {
+        return holdsChange()
+                ? differences(heldName, heldDescription, heldOwnerFunction, heldClassification, heldRegistrySource)
+                : java.util.Map.of();
+    }
+
+    /** A person accepts the held change: it becomes what the capability says. */
+    public void acceptHeld(Instant at) {
+        if (!holdsChange()) {
+            throw new IllegalStateException("No announced change is held.");
+        }
+        refresh(heldName, heldDescription, heldOwnerFunction, heldClassification, heldRegistrySource,
+                heldRegistryVersion, at);
+        clearHeld();
+    }
+
+    /** A person declines the held change: the capability keeps what was confirmed. */
+    public void declineHeld(Instant at) {
+        if (!holdsChange()) {
+            throw new IllegalStateException("No announced change is held.");
+        }
+        clearHeld();
+        this.updatedAt = at;
+    }
+
+    private void clearHeld() {
+        heldName = null;
+        heldDescription = null;
+        heldOwnerFunction = null;
+        heldClassification = null;
+        heldRegistrySource = null;
+        heldRegistryVersion = null;
+        heldBy = null;
+        heldAt = null;
+    }
+
+    public String getHeldBy() {
+        return heldBy;
+    }
+
+    public Instant getHeldAt() {
+        return heldAt;
     }
 
     /**

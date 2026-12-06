@@ -89,6 +89,22 @@ public class IscCapabilityController {
         return CapabilityResponse.from(service.confirm(reference, request.reason(), callerResolver.current()));
     }
 
+    /** C-05: accept the change a re-announcement proposed for a confirmed capability. */
+    @PostMapping("/{reference}/held-change/accept")
+    public CapabilityResponse acceptHeldChange(@PathVariable String reference,
+                                               @Valid @RequestBody ValidationRequest request) {
+        return CapabilityResponse.from(service.acceptHeldChange(reference, request.reason(),
+                callerResolver.current()));
+    }
+
+    /** C-05: decline it; the capability keeps what was confirmed. */
+    @PostMapping("/{reference}/held-change/decline")
+    public CapabilityResponse declineHeldChange(@PathVariable String reference,
+                                                @Valid @RequestBody ValidationRequest request) {
+        return CapabilityResponse.from(service.declineHeldChange(reference, request.reason(),
+                callerResolver.current()));
+    }
+
     @PostMapping("/{reference}/retire")
     public CapabilityResponse retire(@PathVariable String reference, @Valid @RequestBody ValidationRequest request) {
         return CapabilityResponse.from(service.retire(reference, request.reason(), callerResolver.current()));

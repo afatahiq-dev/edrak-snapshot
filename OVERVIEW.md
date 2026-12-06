@@ -47,7 +47,7 @@ Every canonical object has a public identifier with a prefix, is **versioned** (
 | `KN-` | Knowledge | Governed enterprise knowledge, recalled by agents before deciding. |
 | `PSN-` | Persona | Who the experience serves (bakery owner, restaurant, merchant, …). |
 | `DOM-` | Domain / area | A business area (`fmcg-distribution`, `food-surplus`, …), confirmed before it holds pains. |
-| `CAP-` / `CPS-` | Capability / composition | What ISC can actually do, with an owner and a confirmed state. An experience may rely only on confirmed ISC capabilities, and an unowned gap blocks delivery. |
+| `CAP-` / `CPS-` | Capability / composition | What ISC can actually do, with an owner and a confirmed state. An experience may rely only on confirmed ISC capabilities, and an unowned gap blocks delivery. A confirmed capability is not rewritten by its announcer: a changed name or description is held until its decider accepts it (V188). |
 | `SUG-` | Suggestion | An idea from Helix (a pain, an experience seen elsewhere, a pattern). Never on the record by itself; an agent takes it to people, and it is cited as `inspiredBy` when someone affirms it. |
 | `DEC-`, `REL-`, `ENR-`, `PRR-`, `KRQ-`, `HYP-`, `CHA-`, `GRT-`, … | Decisions, relationships, Helix enrichments, pain-revelation requests, requests to Nawaar, hypotheses, challenges, access grants | The working objects of the manufacturing line. |
 | `SES-` | Session | One agent relationship (a conversation with Labeeb or Nawaar), with its events, turns and wind-down (active → suspended → closing → closed; a closed session is never reopened). |
@@ -90,7 +90,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 
 ## 7. Memory and recall
 
-- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 181 files numbered V001 to V187; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
+- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 182 files numbered V001 to V188; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
 - **A transactional outbox** (`outbox/`) projects changes to:
   - **Qdrant**, the semantic index: embeddings of knowledge and experiences, used for similarity recall. It is a projection and can be rebuilt from PostgreSQL.
   - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.

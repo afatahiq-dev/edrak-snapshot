@@ -55,7 +55,7 @@ public class OutcomeState {
     @Column(name = "code", nullable = false, length = 160, updatable = false)
     private String code;
 
-    @Column(name = "name", nullable = false, length = 256)
+    @Column(name = "name", nullable = false, updatable = false, length = 256)
     private String name;
 
     /**
@@ -63,11 +63,11 @@ public class OutcomeState {
      * but not described is the one two teams read differently while believing
      * they agree, which is the failure this register exists to prevent.
      */
-    @Column(name = "description", nullable = false)
+    @Column(name = "description", nullable = false, updatable = false)
     private String description;
 
     @JdbcTypeCode(SqlTypes.ARRAY)
-    @Column(name = "domain_codes", nullable = false)
+    @Column(name = "domain_codes", nullable = false, updatable = false)
     private List<String> domainCodes;
 
     @Enumerated(EnumType.STRING)

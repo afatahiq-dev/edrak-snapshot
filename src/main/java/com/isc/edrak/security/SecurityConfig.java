@@ -572,7 +572,8 @@ public class SecurityConfig {
                         // ADR-086: confirming or retiring a capability, and deciding a capability gap, are a
                         // person's acts; the services narrow them to the owner function or root authority.
                         .requestMatchers(HttpMethod.POST, "/api/v1/isc-capabilities/*/confirm",
-                                "/api/v1/isc-capabilities/*/retire", "/api/v1/capability-gaps/*/accept",
+                                "/api/v1/isc-capabilities/*/retire", "/api/v1/isc-capabilities/*/held-change/accept",
+                                "/api/v1/isc-capabilities/*/held-change/decline", "/api/v1/capability-gaps/*/accept",
                                 "/api/v1/capability-gaps/*/resolve", "/api/v1/capability-gaps/*/decline")
                             .hasAuthority("SCOPE_" + SCOPE_VALIDATE)
                         .requestMatchers(HttpMethod.POST, "/api/**").hasAuthority("SCOPE_" + SCOPE_PROPOSE)

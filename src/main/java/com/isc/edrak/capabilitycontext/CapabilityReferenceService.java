@@ -94,10 +94,29 @@ public class CapabilityReferenceService {
                 .orElse(command.classification());
         // A re-registration that changes nothing the enterprise would notice is
         // bookkeeping: audited, but not announced to every open session again.
-        var announce = existing.map(e -> e.refresh(command.name(), command.description(),
-                        command.ownerFunction(), classification,
-                        command.registrySource(), command.registryVersion(), declaredClass, now))
-                .orElse(true);
+        // C-05: what the re-announcement would change is kept in the audit, from and to. A CONFIRMED capability is
+        // not rewritten: the change is held for a person who may decide it (IscCapabilityService#acceptHeldChange),
+        // and the capability keeps saying what was confirmed until then.
+        var differences = existing.map(e -> e.differences(command.name(), command.description(),
+                        command.ownerFunction(), classification, command.registrySource()))
+                .orElse(Map.of());
+        var held = existing.isPresent() && existing.get().getState() == CapabilityState.CONFIRMED
+                && !differences.isEmpty();
+        boolean announce;
+        if (held) {
+            var e = existing.get();
+            e.hold(command.name(), command.description(), command.ownerFunction(), classification,
+                    command.registrySource(), command.registryVersion(), caller.subject(), now);
+            announce = declaredClass != null && !declaredClass.equals(e.getDeclaredClass());
+            if (announce) {
+                e.declareClass(declaredClass);
+            }
+        } else {
+            announce = existing.map(e -> e.refresh(command.name(), command.description(),
+                            command.ownerFunction(), classification,
+                            command.registrySource(), command.registryVersion(), declaredClass, now))
+                    .orElse(true);
+        }
         var capability = existing.orElseGet(() -> repository.save(new CapabilityReference(
                 publicIdSequence.nextCapabilityPublicId(),
                 command.registryId(), command.name(), command.description(),
@@ -125,6 +144,9 @@ public class CapabilityReferenceService {
         }
         if (classification != command.classification()) {
             detail.put("classificationNotRaised", String.valueOf(command.classification()));
+        }
+        if (!differences.isEmpty()) {
+            detail.put(held ? "changeHeld" : "changed", differences);
         }
         auditService.recordAllowed(caller, ACTION_REGISTER, OBJECT_CAPABILITY,
                 capability.getId(), capability.getPublicId(), null, detail);

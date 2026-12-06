@@ -30,7 +30,11 @@ public record CapabilityResponse(
         Instant confirmedAt,
         String retiredBy,
         Instant retiredAt,
-        String stateReason) {
+        String stateReason,
+        // C-05: what a re-announcement would change, field -> {from, to}, held for a person; empty when none.
+        java.util.Map<String, java.util.Map<String, String>> heldChange,
+        String heldBy,
+        Instant heldAt) {
 
     public static CapabilityResponse from(CapabilityReference capability) {
         return new CapabilityResponse(
@@ -53,6 +57,9 @@ public record CapabilityResponse(
                 capability.getConfirmedAt(),
                 capability.getRetiredBy(),
                 capability.getRetiredAt(),
-                capability.getStateReason());
+                capability.getStateReason(),
+                capability.heldChange(),
+                capability.getHeldBy(),
+                capability.getHeldAt());
     }
 }
