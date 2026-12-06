@@ -131,14 +131,26 @@ public class SessionAttributions {
                String actingForType, String actingForId, String owningPrincipal, Instant testRunAt, String testRunBy,
                String testRunReason, String kind, String personSub, String personName, String attributedBy,
                Instant attributedAt, String attributionReason, String declaredExpert, Instant recordedAt,
-               Instant openedAt) {
+               Instant openedAt, String principalSource) {
+    }
+
+    /**
+     * Whether a session's owning principal was vouched for by the credential, and so may say whose testimony the
+     * session is (C-02). A principal the agent named on its own envelope ({@code ENVELOPE}) is kept as what the agent
+     * said, but it is the agent's word about who it speaks for: counting it would let any business agent whose
+     * credential carries no {@code acting_for} claim make its words any known person's testimony, and so their
+     * response to a contest of their pain. Issued claims are the identity provider's word; {@code BACKFILL} is V049's
+     * reading of what the session carried before sources were recorded.
+     */
+    static boolean vouched(String principalSource) {
+        return "ISSUED_CLAIMS".equals(principalSource) || "BACKFILL".equals(principalSource);
     }
 
     private static final String COLUMNS = """
             id, public_id, agent_id, agent_class, state, domain_scope, acting_for_type, acting_for_id,
             owning_principal, test_run_at, test_run_by, test_run_reason, attribution_kind, attributed_person_sub,
             attributed_person_name, attributed_by, attributed_at, attribution_reason, declared_expert_sub,
-            unattributed_recorded_at, opened_at""";
+            unattributed_recorded_at, opened_at, principal_source""";
 
     private static Row row(ResultSet rs, int n) throws SQLException {
         var scope = rs.getArray("domain_scope");
@@ -150,7 +162,7 @@ public class SessionAttributions {
                 rs.getString("attribution_kind"), rs.getString("attributed_person_sub"),
                 rs.getString("attributed_person_name"), rs.getString("attributed_by"), instant(rs, "attributed_at"),
                 rs.getString("attribution_reason"), rs.getString("declared_expert_sub"),
-                instant(rs, "unattributed_recorded_at"), instant(rs, "opened_at"));
+                instant(rs, "unattributed_recorded_at"), instant(rs, "opened_at"), rs.getString("principal_source"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -230,7 +242,9 @@ public class SessionAttributions {
             if (PrincipalType.HUMAN.name().equals(r.actingForType())) {
                 add(candidates, r.actingForId());
             }
-            add(candidates, r.owningPrincipal());
+            if (vouched(r.principalSource())) {
+                add(candidates, r.owningPrincipal());
+            }
             speakers.getOrDefault(r.publicId(), List.of()).forEach(s -> add(candidates, s));
         }
         var known = known(candidates);
@@ -276,7 +290,8 @@ public class SessionAttributions {
             sub = r.actingForId().strip();
             source = SessionAttribution.SOURCE_ACTING_FOR;
             at = r.openedAt();
-        } else if (r.owningPrincipal() != null && known.containsKey(r.owningPrincipal().strip())) {
+        } else if (vouched(r.principalSource()) && r.owningPrincipal() != null
+                && known.containsKey(r.owningPrincipal().strip())) {
             sub = r.owningPrincipal().strip();
             source = SessionAttribution.SOURCE_ACTING_FOR;
             at = r.openedAt();
@@ -409,7 +424,9 @@ public class SessionAttributions {
         if (session.getActingForType() == PrincipalType.HUMAN) {
             add(principals, session.getActingForId());
         }
-        add(principals, session.getOwningPrincipal());
+        if (vouched(session.getPrincipalSource())) {
+            add(principals, session.getOwningPrincipal());
+        }
         if (!known(principals).isEmpty()) {
             return;
         }
