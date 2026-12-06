@@ -214,10 +214,25 @@ public class DomainRegistryService {
             return Optional.empty();
         }
         var now = clock.instant();
+        var system = com.isc.edrak.security.CallerIdentity.system(HELIX_CONFIRMER);
+        var overtaken = new java.util.ArrayList<Long>();
         for (var v : versions) {
             if (v.getState() == LifecycleState.PROPOSED && v.getVersion() < version) {
-                v.reject(HELIX_CONFIRMER, now);
-                versionRepository.save(v);
+                // Closed by Helix's judgement of the newer version: recorded as that judgement (C-03), with its ENR-.
+                v.overtakenOnHelix(HELIX_CONFIRMER, now, enrichmentRef);
+                var closed = versionRepository.save(v);
+                overtaken.add(closed.getVersion());
+                var why = new java.util.LinkedHashMap<String, Object>();
+                why.put("code", code);
+                why.put("basis", HELIX_BASIS);
+                why.put("enrichmentRef", enrichmentRef);
+                why.put("ownerRuling", OWNER_RULING);
+                why.put("overtakenBy", version);
+                why.put("reason", "Overtaken: version " + version + " of " + code + " was confirmed on Helix's "
+                        + "judgement (" + enrichmentRef + ").");
+                why.put("proposedBy", String.valueOf(closed.getCreatedBy()));
+                auditService.recordAllowed(system, ACTION_REJECT, OBJECT_DOMAIN_VERSION, closed.getId(),
+                        domain.getPublicId(), closed.getVersion(), why);
             }
         }
         candidate.confirmOnHelix(HELIX_CONFIRMER, now, enrichmentRef);
@@ -229,7 +244,10 @@ public class DomainRegistryService {
         detail.put("ownerRuling", OWNER_RULING);
         detail.put("proposedBy", String.valueOf(saved.getCreatedBy()));
         detail.put("confirmationAuthorities", List.copyOf(saved.getConfirmationAuthorities()));
-        auditService.recordAllowed(com.isc.edrak.security.CallerIdentity.system(HELIX_CONFIRMER), ACTION_CONFIRM,
+        if (!overtaken.isEmpty()) {
+            detail.put("overtaken", List.copyOf(overtaken));
+        }
+        auditService.recordAllowed(system, ACTION_CONFIRM,
                 OBJECT_DOMAIN_VERSION, saved.getId(), domain.getPublicId(), saved.getVersion(), detail);
         return Optional.of(saved);
     }

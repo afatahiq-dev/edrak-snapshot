@@ -109,11 +109,14 @@ public class KnowledgeDomainVersion {
     @Column(name = "validated_at")
     private Instant validatedAt;
 
-    /** On what it was confirmed: null for a person, {@code HELIX_DOMAIN} on Helix's judgement (V184). */
+    /**
+     * On what it was decided: null for a person, {@code HELIX_DOMAIN} on Helix's judgement (V184) — the version Helix
+     * judged real and confirmed, or an older proposal of the same domain that confirmation closed as overtaken.
+     */
     @Column(name = "confirmation_basis", length = 32)
     private String confirmationBasis;
 
-    /** The {@code ENR-} whose judgement confirmed it, with {@code HELIX_DOMAIN}. */
+    /** The {@code ENR-} whose judgement decided it, with {@code HELIX_DOMAIN}. */
     @Column(name = "confirmation_ref", length = 16)
     private String confirmationRef;
 
@@ -211,6 +214,16 @@ public class KnowledgeDomainVersion {
         this.state = LifecycleState.REJECTED;
         this.validatedBy = by;
         this.validatedAt = at;
+    }
+
+    /**
+     * Closed as overtaken when a newer version of the same domain was confirmed on Helix's judgement (C-03): rejected
+     * in EdrakQi's name, citing the ENR- that decided it, so it reads as Helix's judgement and not as anyone's review.
+     */
+    void overtakenOnHelix(String by, Instant at, String enrichmentRef) {
+        reject(by, at);
+        this.confirmationBasis = DomainRegistryService.HELIX_BASIS;
+        this.confirmationRef = enrichmentRef;
     }
 
     /** The confirmed definition stands down for a newer confirmed one. */
