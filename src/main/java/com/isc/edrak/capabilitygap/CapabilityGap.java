@@ -21,7 +21,35 @@ import java.util.UUID;
 @Table(name = "capability_gap")
 public class CapabilityGap {
 
-    public enum State { OPEN, ACCEPTED, RESOLVED, DECLINED, WITHDRAWN }
+    public enum State {
+        OPEN, ACCEPTED, RESOLVED, DECLINED, WITHDRAWN;
+
+        /**
+         * C-06: where a gap may go from here, the one table for it. A WITHDRAWN gap reopens when a journey declares
+         * its step again; a RESOLVED one is done.
+         */
+        public java.util.Set<State> allowedTransitions() {
+            return switch (this) {
+                case OPEN -> java.util.EnumSet.of(ACCEPTED, DECLINED, WITHDRAWN);
+                case ACCEPTED -> java.util.EnumSet.of(RESOLVED, DECLINED, WITHDRAWN);
+                case DECLINED -> java.util.EnumSet.of(ACCEPTED, WITHDRAWN);
+                case WITHDRAWN -> java.util.EnumSet.of(OPEN);
+                case RESOLVED -> java.util.EnumSet.noneOf(State.class);
+            };
+        }
+
+        public boolean canTransitionTo(State target) {
+            return allowedTransitions().contains(target);
+        }
+    }
+
+    private void moveTo(State target) {
+        if (!state.canTransitionTo(target)) {
+            throw new IllegalStateException("Capability gap %s cannot move from %s to %s."
+                    .formatted(publicId, state, target));
+        }
+        this.state = target;
+    }
 
     /** Who closes it: ISC builds it, ISC acquires it, or the builder builds it in the app. */
     public enum Route { ISC_BUILDS, ISC_ACQUIRES, BUILDER_BUILDS }
@@ -150,7 +178,7 @@ public class CapabilityGap {
 
     /** Declared again after it was withdrawn: open, owned by nobody until a person accepts it again. */
     void reopen(Instant at) {
-        this.state = State.OPEN;
+        moveTo(State.OPEN);
         this.route = null;
         this.ownerFunction = null;
         this.dueOn = null;
@@ -158,13 +186,13 @@ public class CapabilityGap {
     }
 
     void withdraw(String reason, Instant at) {
-        this.state = State.WITHDRAWN;
+        moveTo(State.WITHDRAWN);
         this.decisionReason = reason;
         this.updatedAt = at;
     }
 
     void accept(Route route, String ownerFunction, LocalDate dueOn, String by, String reason, Instant at) {
-        this.state = State.ACCEPTED;
+        moveTo(State.ACCEPTED);
         this.route = route;
         this.ownerFunction = ownerFunction;
         this.dueOn = dueOn;
@@ -175,7 +203,7 @@ public class CapabilityGap {
     }
 
     void resolve(UUID capabilityId, String by, String reason, Instant at) {
-        this.state = State.RESOLVED;
+        moveTo(State.RESOLVED);
         this.resolvedCapabilityId = capabilityId;
         this.resolvedBy = by;
         this.resolvedAt = at;
@@ -186,7 +214,7 @@ public class CapabilityGap {
     }
 
     void decline(String by, String reason, Instant at) {
-        this.state = State.DECLINED;
+        moveTo(State.DECLINED);
         this.decidedBy = by;
         this.decidedAt = at;
         this.decisionReason = reason;

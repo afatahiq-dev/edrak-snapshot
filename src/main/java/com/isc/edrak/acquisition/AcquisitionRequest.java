@@ -212,12 +212,20 @@ public class AcquisitionRequest {
         this.proposedAt = at;
         this.answeredOnAuthorityOf = onAuthorityOf == null || onAuthorityOf.isBlank()
                 ? null : onAuthorityOf.trim();
-        this.state = AcquisitionState.PROPOSED;
+        moveTo(AcquisitionState.PROPOSED);
+    }
+
+    private void moveTo(AcquisitionState target) {
+        if (!state.canTransitionTo(target)) {
+            throw new IllegalStateException("Acquisition request %s cannot move from %s to %s."
+                    .formatted(publicId, state, target));
+        }
+        this.state = target;
     }
 
     /** The authority confirmed the proposal that answered this. The one closure by success. */
     public void closedByConfirmation(String by, String proposalPublicId, Instant at) {
-        this.state = AcquisitionState.CLOSED;
+        moveTo(AcquisitionState.CLOSED);
         this.closedBy = by;
         this.closedAt = at;
         this.closureReason = "Confirmed as " + proposalPublicId + ".";
@@ -232,7 +240,7 @@ public class AcquisitionRequest {
      * the task and the covering evidence. Not a confirmation of this request's own answer, if it had one.
      */
     public void closedByRecord(String by, String reason, Instant at) {
-        this.state = AcquisitionState.CLOSED;
+        moveTo(AcquisitionState.CLOSED);
         this.closedBy = by;
         this.closedAt = at;
         this.closureReason = CLOSED_BY_RECORD + reason;
@@ -245,14 +253,14 @@ public class AcquisitionRequest {
 
     /** The gap closed another way; nobody owes an answer any more. */
     public void withdraw(String by, String reason, Instant at) {
-        this.state = AcquisitionState.WITHDRAWN;
+        moveTo(AcquisitionState.WITHDRAWN);
         this.closedBy = by;
         this.closedAt = at;
         this.closureReason = reason;
     }
 
     public void expire(Instant at) {
-        this.state = AcquisitionState.EXPIRED;
+        moveTo(AcquisitionState.EXPIRED);
         this.closedAt = at;
         this.closureReason = "Past its due date, unanswered.";
     }

@@ -843,18 +843,11 @@ public class NegotiationService {
         if (quotes.isEmpty()) {
             return;
         }
-        var spoken = turns.findBySessionIdOrderBySequenceAsc(session.getId()).stream()
-                .filter(AgentSessionTurn::isStatement).map(AgentSessionTurn::getText)
-                .filter(t -> t != null && !t.isBlank()).map(CitationService::normalise).toList();
+        // C-08: the one rule, from SpokenWords, so a negotiation's quotes are held to exactly what a pain's are.
+        var spoken = com.isc.edrak.session.SpokenWords.statementsOf(
+                turns.findBySessionIdOrderBySequenceAsc(session.getId()));
         for (var q : quotes) {
-            var needle = CitationService.normalise(q);
-            if (needle.split(" ").length < MINIMUM_WORDS || spoken.stream().noneMatch(t -> t.contains(needle))) {
-                throw new RefusedException("QUOTE_NOT_THE_PERSONS", 422, "«" + (q.length() <= 80 ? q
-                        : q.substring(0, 80) + "…") + "» is not found, word for word, in a person's turn of "
-                        + session.getPublicId() + " (at least three words). Quote the person exactly as they "
-                        + "spoke, from that session, and sync the turn first.",
-                        "Quote the person verbatim; never paraphrase or translate.");
-            }
+            com.isc.edrak.session.SpokenWords.requireSpoken(q, spoken, session.getPublicId());
         }
     }
 

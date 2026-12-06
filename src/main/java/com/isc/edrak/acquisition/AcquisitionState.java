@@ -20,6 +20,22 @@ public enum AcquisitionState {
     /** Past its due date, unanswered. Surfaced in salience rather than deleted. */
     EXPIRED;
 
+    /**
+     * C-06: where a request may go from here, the one table for it. Answered (PROPOSED) or not, a live request
+     * closes, is withdrawn, or (unanswered) expires; a closed one stays closed.
+     */
+    public java.util.Set<AcquisitionState> allowedTransitions() {
+        return switch (this) {
+            case OPEN -> java.util.EnumSet.of(PROPOSED, CLOSED, WITHDRAWN, EXPIRED);
+            case PROPOSED -> java.util.EnumSet.of(CLOSED, WITHDRAWN);
+            case CLOSED, WITHDRAWN, EXPIRED -> java.util.EnumSet.noneOf(AcquisitionState.class);
+        };
+    }
+
+    public boolean canTransitionTo(AcquisitionState target) {
+        return allowedTransitions().contains(target);
+    }
+
     public boolean isLive() {
         return this == OPEN || this == PROPOSED;
     }

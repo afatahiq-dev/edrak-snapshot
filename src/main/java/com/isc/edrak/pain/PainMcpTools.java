@@ -148,6 +148,11 @@ public class PainMcpTools {
                     + "this session synced after it. The statement becomes that pain's next wording. Optional.",
                     required = false)
             com.isc.edrak.withdrawal.Supersedes supersedes,
+            @McpToolParam(description = "Pains (PAIN- references) the person's words are NOT, though their wording "
+                    + "is close: say so when the person describes a different pain from one EdrakQi would match it "
+                    + "to. The words are then not matched to those pains, and are brought as a new pain if no other "
+                    + "is close enough. Optional.", required = false)
+            List<String> distinctFrom,
             @McpToolParam(description = "ADR-106: the PRR- request you answer, when EdrakQi asked you to reveal the "
                     + "pain behind a run that failed the customer. Then send evidence, and sessionId is not needed.",
                     required = false)
@@ -160,8 +165,8 @@ public class PainMcpTools {
 
         if (answersRequest != null && !answersRequest.isBlank()) {
             return intake.bringRevealed(new PainIntake.BroughtPain(sessionId, statement, language, domain, quotes,
-                    experienceRef, relation, feltBy, personas, classification, inspiredBy, corroborates, supersedes),
-                    answersRequest, evidence, callerResolver.current());
+                    experienceRef, relation, feltBy, personas, classification, inspiredBy, corroborates, supersedes,
+                    distinctFrom == null ? List.of() : distinctFrom), answersRequest, evidence, callerResolver.current());
         }
         if (evidence != null && !evidence.isEmpty()) {
             throw new IllegalArgumentException("evidence answers a request: send answersRequest with it, or bring the "
@@ -170,7 +175,7 @@ public class PainMcpTools {
         return com.isc.edrak.session.OriginSession.in(sessionId,
                 () -> propose(new PainIntake.BroughtPain(sessionId, statement, language, domain, quotes,
                         experienceRef, relation, feltBy, personas, classification, inspiredBy, corroborates,
-                        supersedes), callerResolver.current()));
+                        supersedes, distinctFrom == null ? List.of() : distinctFrom), callerResolver.current()));
     }
 
     /**

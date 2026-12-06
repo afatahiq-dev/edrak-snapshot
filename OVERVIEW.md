@@ -37,7 +37,7 @@ Every canonical object has a public identifier with a prefix, is **versioned** (
 
 | Prefix | Object | What it is |
 |---|---|---|
-| `PAIN-` | Pain | A pain in a person's own words, held as testimony, with the area it belongs to, who felt it and its evidence. Weighed (real? core? how severe?). Pains of the same meaning can be merged by a person. |
+| `PAIN-` | Pain | A pain in a person's own words, held as testimony, with the area it belongs to, who felt it and its evidence. Weighed (real? core? how severe?). Pains of the same meaning can be merged by a person. An agent's pain is confirmed only on words the person said in that session. A statement joined to a pain by wording alone can be declined by the agent (`distinctFrom`) or split back out by a person into a pain of its own (V190). |
 | `EXP-` | Experience | The designed interaction that removes one or more pains. Judged whole only when every **facet** (who, trigger, journey, money flow, trust, disputes, metric, principles, …) is on the record. |
 | `TXP-` | Transaction pattern | The parties, flows and obligations of a transaction (who pays whom, when, against what). Considered the real value of a domain breakdown. |
 | `SVC-` | Service | A service an experience is composed of. |
@@ -50,7 +50,7 @@ Every canonical object has a public identifier with a prefix, is **versioned** (
 | `CAP-` / `CPS-` | Capability / composition | What ISC can actually do, with an owner and a confirmed state. An experience may rely only on confirmed ISC capabilities, and an unowned gap blocks delivery. A confirmed capability is not rewritten by its announcer: a changed name or description is held until its decider accepts it (V188). |
 | `SUG-` | Suggestion | An idea from Helix (a pain, an experience seen elsewhere, a pattern). Never on the record by itself; an agent takes it to people, and it is cited as `inspiredBy` when someone affirms it. |
 | `DEC-`, `REL-`, `ENR-`, `PRR-`, `KRQ-`, `HYP-`, `CHA-`, `GRT-`, … | Decisions, relationships, Helix enrichments, pain-revelation requests, requests to Nawaar, hypotheses, challenges, access grants | The working objects of the manufacturing line. |
-| `SES-` | Session | One agent relationship (a conversation with Labeeb or Nawaar), with its events, turns and wind-down (active → suspended → closing → closed; a closed session is never reopened). |
+| `SES-` | Session | One agent relationship (a conversation with Labeeb or Nawaar), with its events, turns and wind-down (active → suspended → closing → closed; a closed session is never reopened). A recorded turn is never rewritten or deleted, and a person's words always name who put them on the record (V189). |
 
 Relationships between them form a typed graph (`graph/RelationshipType`): a pain is `FELT_IN` an experience and `REVEALED_BY` its source; a design `REMOVES` a pain; an experience is `COMPOSED_OF` services, `ASSEMBLED_FROM` capabilities, `GOVERNED_BY` principles and `IN_DOMAIN` an area; knowledge `SUPPORTS` or `CONTRADICTS` knowledge; and so on.
 
@@ -90,7 +90,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 
 ## 7. Memory and recall
 
-- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 182 files numbered V001 to V188; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
+- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 184 files numbered V001 to V190; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
 - **A transactional outbox** (`outbox/`) projects changes to:
   - **Qdrant**, the semantic index: embeddings of knowledge and experiences, used for similarity recall. It is a projection and can be rebuilt from PostgreSQL.
   - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.

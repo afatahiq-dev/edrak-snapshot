@@ -375,6 +375,17 @@ public class PersistentPainRegister implements PainRegister {
             log.debug("{} v{}: Helix's weighing {} confirms nothing: {}.", painRef, version, enrichmentRef, skip);
             return Optional.empty();
         }
+        var notTheirs = notThePersonsWords(candidate);
+        if (notTheirs.isPresent()) {
+            var held = new LinkedHashMap<String, Object>();
+            held.put("reason", "QUOTE_NOT_THE_PERSONS");
+            held.put("detail", notTheirs.get());
+            held.put("basis", HELIX_BASIS);
+            held.put("enrichmentRef", String.valueOf(enrichmentRef));
+            auditService.recordDenied(CallerIdentity.system(HELIX_CONFIRMER), ACTION_CONFIRMED, OBJECT_PAIN_VERSION,
+                    candidate.getId(), pain.getPublicId(), version, held);
+            return Optional.empty();
+        }
         var unconfirmed = personaService.unresolvedCodes(candidate.getPersonaCodes());
         if (!unconfirmed.isEmpty()) {
             var system = CallerIdentity.system(HELIX_CONFIRMER);
@@ -407,6 +418,27 @@ public class PersistentPainRegister implements PainRegister {
                 CallerIdentity.system(HELIX_CONFIRMER), extra));
     }
 
+    private com.isc.edrak.session.SpokenWords spokenWords;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSpokenWords(com.isc.edrak.session.SpokenWords spokenWords) {
+        this.spokenWords = spokenWords;
+    }
+
+    /**
+     * C-08 at the confirmation: a pain an agent brought from its conversation with a person is that person's
+     * testimony only if its statement is found, word for word, in a person's turn of that conversation. The intake
+     * checked it when it was brought; this holds it whichever way it came in. It applies when the conversation named is
+     * the proposer's own (its agent brought the words); an agent's own report (AGENT_REPORT) claims no one's words,
+     * and a person's own proposal is theirs.
+     */
+    private Optional<String> notThePersonsWords(PainVersion candidate) {
+        if (spokenWords == null || candidate.getOrigin() != PainOrigin.AGENT_CONVERSATION) {
+            return Optional.empty();
+        }
+        return spokenWords.notSpokenIn(candidate.getOriginRef(), candidate.getProposedBy(), candidate.getStatement());
+    }
+
     /** The subject a confirmation on Helix's weighing is recorded under: EdrakQi, acting on the owner's ruling. */
     public static final String HELIX_CONFIRMER = "edrakqi";
     /** The function such a confirmation (and core ruling) is recorded with: its basis, never a person's function. */
@@ -433,6 +465,15 @@ public class PersistentPainRegister implements PainRegister {
             throw new IllegalStateException(
                     "%s version %d names personas with no confirmed definition: %s. Confirm them first."
                             .formatted(pain.getPublicId(), version, unconfirmed));
+        }
+        var notTheirs = notThePersonsWords(candidate);
+        if (notTheirs.isPresent()) {
+            auditService.recordDenied(caller, ACTION_CONFIRMED, OBJECT_PAIN_VERSION, candidate.getId(),
+                    pain.getPublicId(), version, Map.of("reason", "QUOTE_NOT_THE_PERSONS", "detail", notTheirs.get()));
+            throw new com.isc.edrak.governance.RefusedException("QUOTE_NOT_THE_PERSONS", 422, pain.getPublicId()
+                    + " v" + version + " was brought by an agent as a person's words, and they are not found word for "
+                    + "word in what the person said: " + notTheirs.get(),
+                    "Reject it, or have the agent bring the pain again in the person's own words.");
         }
         var now = clock.instant();
         var domain = ConfirmationBasis.byDomainExpert(String.valueOf(extra.get("basis")));

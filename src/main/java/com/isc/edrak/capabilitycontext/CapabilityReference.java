@@ -191,7 +191,7 @@ public class CapabilityReference {
 
     /** A person confirms it: an ISC capability ISC now provides, or a builder block a step may rest on. */
     public void confirm(String by, String reason, Instant at) {
-        this.state = CapabilityState.CONFIRMED;
+        moveTo(CapabilityState.CONFIRMED);
         this.confirmedBy = by;
         this.confirmedAt = at;
         this.stateReason = reason;
@@ -200,11 +200,19 @@ public class CapabilityReference {
 
     /** A person retires it: no experience may rest on it from now on. */
     public void retire(String by, String reason, Instant at) {
-        this.state = CapabilityState.RETIRED;
+        moveTo(CapabilityState.RETIRED);
         this.retiredBy = by;
         this.retiredAt = at;
         this.stateReason = reason;
         this.updatedAt = at;
+    }
+
+    private void moveTo(CapabilityState target) {
+        if (!state.canTransitionTo(target)) {
+            throw new IllegalStateException("Capability %s cannot move from %s to %s."
+                    .formatted(publicId, state, target));
+        }
+        this.state = target;
     }
 
     public boolean isIsc() {

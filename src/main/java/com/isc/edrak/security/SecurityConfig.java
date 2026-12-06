@@ -356,6 +356,8 @@ public class SecurityConfig {
                                 "/api/v1/pains/*/versions/*/reject",
                                 "/api/v1/pains/*/archive",
                                 "/api/v1/pains/*/merge",
+                                // C-09: splitting a matched statement out of a pain is the inverse of a merge.
+                                "/api/v1/pains/*/observations/*/split",
                                 // ADR-090 amendment 2: answering a contest and
                                 // ruling a pain core are a person's with
                                 // authority over its area; the service narrows

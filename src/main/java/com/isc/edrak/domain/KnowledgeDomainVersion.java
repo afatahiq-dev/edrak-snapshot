@@ -184,8 +184,20 @@ public class KnowledgeDomainVersion {
         return contentHash.equals(ContentHash.sha256Hex(canonicalContent()));
     }
 
+    /**
+     * C-06: a domain version moves by the same table as every governed object ({@link LifecycleState}), here and
+     * nowhere else; the registry's own checks give the reason a person reads, this refuses what they missed.
+     */
+    private void moveTo(LifecycleState target) {
+        if (!state.canTransitionTo(target)) {
+            throw new com.isc.edrak.governance.IllegalLifecycleTransitionException(domain.getCode(), version, state,
+                    target);
+        }
+        this.state = target;
+    }
+
     void confirm(String by, Instant at, int grantedAuthority) {
-        this.state = LifecycleState.CONFIRMED;
+        moveTo(LifecycleState.CONFIRMED);
         this.validatedBy = by;
         this.validatedAt = at;
         this.authorityLevel = grantedAuthority;
@@ -211,7 +223,7 @@ public class KnowledgeDomainVersion {
     }
 
     void reject(String by, Instant at) {
-        this.state = LifecycleState.REJECTED;
+        moveTo(LifecycleState.REJECTED);
         this.validatedBy = by;
         this.validatedAt = at;
     }
@@ -228,7 +240,7 @@ public class KnowledgeDomainVersion {
 
     /** The confirmed definition stands down for a newer confirmed one. */
     void supersede(Instant at) {
-        this.state = LifecycleState.SUPERSEDED;
+        moveTo(LifecycleState.SUPERSEDED);
         this.effectiveTo = java.time.LocalDate.ofInstant(at, java.time.ZoneOffset.UTC);
     }
 

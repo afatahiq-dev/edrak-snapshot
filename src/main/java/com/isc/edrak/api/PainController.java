@@ -180,13 +180,27 @@ public class PainController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public PainResponse propose(@RequestBody ProposePainRequest request) {
-        return respond(register.propose(request.toCommand(), callerResolver.current()));
+        return respond(register.propose(request.toCommand(), personOnly(callerResolver.current())));
+    }
+
+    /**
+     * C-08: a person proposes here in their own words. An agent brings a pain through edrak.propose_pain (and revises
+     * it through edrak.revise_pain), where the statement must be found word for word in what the person said; posting
+     * it here would skip that.
+     */
+    private static com.isc.edrak.security.CallerIdentity personOnly(com.isc.edrak.security.CallerIdentity caller) {
+        if (caller.isAgent()) {
+            throw new com.isc.edrak.governance.NotAuthorizedException("An agent brings a pain through "
+                    + "edrak.propose_pain (a revision through edrak.revise_pain), where the person's words are "
+                    + "checked against what they said; this endpoint is a person's own proposal.");
+        }
+        return caller;
     }
 
     @PostMapping("/{ref}/versions")
     @ResponseStatus(HttpStatus.CREATED)
     public PainResponse proposeNewVersion(@PathVariable String ref, @RequestBody ProposePainRequest request) {
-        return respond(register.proposeNewVersion(ref, request.toCommand(), callerResolver.current()));
+        return respond(register.proposeNewVersion(ref, request.toCommand(), personOnly(callerResolver.current())));
     }
 
     private org.springframework.beans.factory.ObjectProvider<com.isc.edrak.pain.PainRevisions> revisions;
@@ -313,6 +327,31 @@ public class PainController {
 
     private PainResponse respond(PainVersion v) {
         return respond(List.of(v)).getFirst();
+    }
+
+    private org.springframework.beans.factory.ObjectProvider<com.isc.edrak.pain.ObservationSplits> splits;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setSplits(org.springframework.beans.factory.ObjectProvider<com.isc.edrak.pain.ObservationSplits> splits) {
+        this.splits = splits;
+    }
+
+    /** C-09: the statements a similarity score joined to this pain, which a person may split out. */
+    @GetMapping("/{ref}/matched")
+    public List<com.isc.edrak.pain.ObservationSplits.Matched> matched(@PathVariable String ref) {
+        return splits.getObject().matched(ref, callerResolver.current());
+    }
+
+    public record SplitRequest(@NotBlank String reason) {
+    }
+
+    /** C-09: a person decides these words are not this pain; they become a pain of their own, PROPOSED. */
+    @PostMapping("/{ref}/observations/{observation}/split")
+    @ResponseStatus(HttpStatus.CREATED)
+    public com.isc.edrak.pain.ObservationSplits.Split split(@PathVariable String ref,
+                                                          @PathVariable java.util.UUID observation,
+                                                          @Valid @RequestBody SplitRequest request) {
+        return splits.getObject().split(ref, observation, request.reason(), callerResolver.current());
     }
 
     @PostMapping("/{ref}/merge")

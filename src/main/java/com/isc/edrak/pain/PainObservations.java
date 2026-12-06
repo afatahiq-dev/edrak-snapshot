@@ -74,7 +74,12 @@ public class PainObservations {
          * The agent named the expert's pain EdrakQi offered this customer conversation, and the customer's own words
          * were cited on it (ADR-077 open point 4; V116). Counted as customer demand like MATCHED.
          */
-        CORROBORATED
+        CORROBORATED,
+        /**
+         * A score had joined the words to another pain (MATCHED) and a person split them out into a pain of their own
+         * (C-09, V190; ObservationSplits). Written only by a split, never by the intake.
+         */
+        SPLIT
     }
 
     /**

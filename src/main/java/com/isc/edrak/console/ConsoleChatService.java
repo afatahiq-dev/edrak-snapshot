@@ -3526,6 +3526,21 @@ public class ConsoleChatService {
     }
 
     /**
+     * C-08: with no session to hold the words to, a pain's statement and quote are held to what the person typed in
+     * this chat: found there word for word (at least three words), or {@code QUOTE_NOT_THE_PERSONS} and nothing is
+     * filed. The model's own turns are not the person's.
+     */
+    static void requireTyped(ConsoleChatSession session, String statement, String quote) {
+        var typed = session.transcript().stream().filter(t -> "HUMAN".equals(t.speaker()))
+                .map(ConsoleChatSession.Turn::text).filter(t -> t != null && !t.isBlank())
+                .map(com.isc.edrak.provenance.CitationService::normalise).toList();
+        com.isc.edrak.session.SpokenWords.requireSpoken(statement == null ? "" : statement, typed, "this chat");
+        if (quote != null && !quote.isBlank()) {
+            com.isc.edrak.session.SpokenWords.requireSpoken(quote, typed, "this chat");
+        }
+    }
+
+    /**
      * A chat with no relationship on the record, or an instance without the intake: there is no session to hold
      * the words to or observe, so the pain is proposed as before and the model is told it was not matched.
      */
@@ -3534,6 +3549,7 @@ public class ConsoleChatService {
                                                  CallerIdentity human) {
         var statement = text(input, "statement");
         var quote = text(input, "quote");
+        requireTyped(session, statement, quote);
         var evidence = new com.isc.edrak.pain.PainEvidence(
                 List.of(quote == null || quote.isBlank() ? (statement == null ? "" : statement) : quote), List.of());
         var command = new com.isc.edrak.pain.ProposePainCommand(statement, text(input, "language"), text(input, "area"),

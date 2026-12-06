@@ -53,9 +53,32 @@ public class SpokenWords {
 
     /** The person's statement turns of the session, normalised: what every quote is looked for in. */
     public List<String> spoken(AgentSession session) {
-        return turns.findBySessionIdOrderBySequenceAsc(session.getId()).stream()
-                .filter(AgentSessionTurn::isStatement).map(AgentSessionTurn::getText)
+        return statementsOf(turns.findBySessionIdOrderBySequenceAsc(session.getId()));
+    }
+
+    /** The statements among these turns, normalised: the one reading of "what the person said" (C-08). */
+    public static List<String> statementsOf(List<AgentSessionTurn> turns) {
+        return turns.stream().filter(AgentSessionTurn::isStatement).map(AgentSessionTurn::getText)
                 .filter(t -> t != null && !t.isBlank()).map(CitationService::normalise).toList();
+    }
+
+    /**
+     * C-08 at a confirmation: when the session named by its public id is the proposer's own (the subject that opened
+     * it brought the words), whether they are found there, word for word, in a person's turn. Empty when they are, or when
+     * the session is not the proposer's (nothing an agent claimed of a person); otherwise why not.
+     */
+    public java.util.Optional<String> notSpokenIn(String sessionPublicId, String proposedBy, String words) {
+        var session = sessionPublicId == null ? null : sessions.findByPublicId(sessionPublicId.strip()).orElse(null);
+        // The proposer is the session's own caller: the subject that opened it is the one that brought the words.
+        if (session == null || proposedBy == null || !proposedBy.equals(session.getSubject())) {
+            return java.util.Optional.empty();
+        }
+        try {
+            requireSpoken(words, spoken(session), session.getPublicId());
+            return java.util.Optional.empty();
+        } catch (RefusedException notFound) {
+            return java.util.Optional.of(notFound.getMessage());
+        }
     }
 
     /** Every one of {@code words} is the person's, word for word, or {@code QUOTE_NOT_THE_PERSONS}. */

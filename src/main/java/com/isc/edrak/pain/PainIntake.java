@@ -141,11 +141,22 @@ public class PainIntake {
      *                      says in their own words they meet (ADR-077); optional
      * @param supersedes    the pending wording of a pain ({@code ref}, {@code version}) the person corrected, and their
      *                      words taking it back (ADR-081): the statement becomes that pain's next wording; optional
+     * @param distinctFrom  pains ({@code PAIN-…}) the agent says these words are NOT, though their wording is close
+     *                      (C-09): a score never decides alone that two sayings are one pain; optional
      */
     public record BroughtPain(String sessionId, String statement, String language, String domain,
                               List<String> quotes, String experienceRef, String relation, String feltBy,
                               List<String> personaCodes, Classification classification, String inspiredBy,
-                              String corroborates, com.isc.edrak.withdrawal.Supersedes supersedes) {
+                              String corroborates, com.isc.edrak.withdrawal.Supersedes supersedes,
+                              List<String> distinctFrom) {
+
+        public BroughtPain(String sessionId, String statement, String language, String domain, List<String> quotes,
+                           String experienceRef, String relation, String feltBy, List<String> personaCodes,
+                           Classification classification, String inspiredBy, String corroborates,
+                           com.isc.edrak.withdrawal.Supersedes supersedes) {
+            this(sessionId, statement, language, domain, quotes, experienceRef, relation, feltBy, personaCodes,
+                    classification, inspiredBy, corroborates, supersedes, List.of());
+        }
 
         public BroughtPain(String sessionId, String statement, String language, String domain, List<String> quotes,
                            String experienceRef, String relation, String feltBy, List<String> personaCodes,
@@ -167,6 +178,20 @@ public class PainIntake {
             this(sessionId, statement, language, domain, quotes, experienceRef, relation, feltBy, personaCodes,
                     classification, null, null);
         }
+    }
+
+    /**
+     * C-09: the pains the words may be matched to: the closest, less any the agent says they are not. The declined
+     * pains are not offered as a match; the words are then weighed against the rest, and brought as new when none is
+     * close enough.
+     */
+    static List<PainMatch> considered(List<PainMatch> matches, BroughtPain brought) {
+        if (brought.distinctFrom() == null || brought.distinctFrom().isEmpty()) {
+            return matches;
+        }
+        var declined = brought.distinctFrom().stream().filter(r -> r != null && !r.isBlank())
+                .map(r -> r.strip().toUpperCase(Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
+        return matches.stream().filter(m -> !declined.contains(m.pain())).toList();
     }
 
     /** One pain on the list, as close as it is. */
@@ -350,7 +375,7 @@ public class PainIntake {
         var areaWarning = requireArea(domain, session, brought, relation);
         var evidence = new PainEvidence(List.copyOf(words), List.of());
 
-        var matches = closest(brought.statement(), domain, caller);
+        var matches = considered(closest(brought.statement(), domain, caller), brought);
         var best = matches.isEmpty() ? 0.0 : matches.getFirst().similarity();
         var superseding = brought.supersedes() != null;
         var corroborated = !superseding && corroboration != null;
@@ -547,7 +572,7 @@ public class PainIntake {
         quotes.stream().map(q -> q.quote().strip()).forEach(words::add);
         var painEvidence = new PainEvidence(List.copyOf(words), List.of());
 
-        var matches = closest(brought.statement(), domain, caller);
+        var matches = considered(closest(brought.statement(), domain, caller), brought);
         var best = matches.isEmpty() ? 0.0 : matches.getFirst().similarity();
         var matched = best >= threshold();
         var standing = matched
