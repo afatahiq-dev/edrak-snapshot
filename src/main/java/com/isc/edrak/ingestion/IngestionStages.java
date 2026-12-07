@@ -309,14 +309,50 @@ public class IngestionStages {
 
     /** Stage "cognitive extraction": the seam, called and nothing more. */
     private void extract(IngestionJob job, IngestionRun run) {
+        if (!extractorAdmits(job)) {
+            run.candidates(List.of());
+            return;
+        }
         run.candidates(extractor.extract(segments(job, run)));
+    }
+
+    /** The candidates that run outside ISC: what they are sent leaves the boundary. */
+    static final java.util.Set<String> OUTSIDE_CANDIDATES = java.util.Set.of("anthropic", "openai");
+
+    private String extractorCandidate = "";
+    private com.isc.edrak.common.Classification extractorCeiling = com.isc.edrak.common.Classification.INTERNAL;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setExtractorCeiling(@org.springframework.beans.factory.annotation.Value("${edrak.ingestion.extractor.candidate:}")
+                             String candidate,
+                             @org.springframework.beans.factory.annotation.Value("${edrak.ingestion.extractor.ceiling:INTERNAL}")
+                             com.isc.edrak.common.Classification ceiling) {
+        this.extractorCandidate = candidate == null ? "" : candidate.strip().toLowerCase(java.util.Locale.ROOT);
+        this.extractorCeiling = ceiling == null ? com.isc.edrak.common.Classification.INTERNAL : ceiling;
+    }
+
+    /**
+     * Mining checklist C-10: whether this document's text may go to the extractor. Always, to one inside ISC; to a
+     * candidate outside it, only within {@code edrak.ingestion.extractor.ceiling}, and an unclassified one never.
+     */
+    boolean extractorAdmits(IngestionJob job) {
+        if (!OUTSIDE_CANDIDATES.contains(extractorCandidate)) {
+            return true;
+        }
+        var c = job.getClassification();
+        var admitted = c != null && extractorCeiling.isAtLeastAsSensitiveAs(c);
+        if (!admitted) {
+            log.info("{} is {}: not sent to the {} extractor outside ISC (ceiling {}); no proposals are extracted.",
+                    job.getPublicId(), c, extractorCandidate, extractorCeiling);
+        }
+        return admitted;
     }
 
     /** Stage "PROPOSED objects", each citing the fragments it came from. */
     private void propose(IngestionJob job, IngestionRun run) {
         var candidates = run.candidates();
         if (candidates == null) {
-            candidates = extractor.extract(segments(job, run));
+            candidates = extractorAdmits(job) ? extractor.extract(segments(job, run)) : List.of();
             run.candidates(candidates);
         }
         var fragments = fragments(job, run);

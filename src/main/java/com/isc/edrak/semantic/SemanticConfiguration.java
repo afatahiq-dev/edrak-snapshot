@@ -48,13 +48,35 @@ public class SemanticConfiguration {
             java.util.List<InputTypeSupport> inputTypes,
             ObjectProvider<com.isc.edrak.semantic.bilingual.BilingualProperties> bilingual,
             ObjectProvider<QueryEmbeddingCacheProperties> queryCache,
-            ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters) {
+            ObjectProvider<io.micrometer.core.instrument.MeterRegistry> meters,
+            ObjectProvider<ProjectionCeiling> ceiling,
+            org.springframework.core.env.Environment environment) {
         this.bilingualProperties = bilingual.getIfAvailable();
         return switch (properties.provider()) {
-            case SPRING_AI -> cachedQueries(springAiEmbeddingModel(properties, springAi, inputTypes),
-                    queryCache.getIfAvailable(QueryEmbeddingCacheProperties::defaults), meters);
+            case SPRING_AI -> {
+                requireOutsideVendorIsManaged(environment.getProperty("edrak.semantic.vendor"), properties);
+                yield new QueryCeiling(cachedQueries(springAiEmbeddingModel(properties, springAi, inputTypes),
+                        queryCache.getIfAvailable(QueryEmbeddingCacheProperties::defaults), meters),
+                        ceiling.getIfAvailable(() -> new ProjectionCeiling(null)));
+            }
             case HASHING -> hashingEmbeddingModel();
         };
+    }
+
+    /** The vendors whose models run outside ISC: their text leaves the boundary whatever the deployment says. */
+    static final java.util.Set<String> OUTSIDE_VENDORS = java.util.Set.of("openrouter", "cohere", "voyage");
+
+    /**
+     * Mining checklist C-10: the projection ceiling applies by the declared deployment, so declaring an outside vendor
+     * SELF_HOSTED or EMBEDDED would lift it while the text still left ISC. Refused at startup.
+     */
+    static void requireOutsideVendorIsManaged(String vendor, EmbeddingProperties properties) {
+        if (vendor != null && OUTSIDE_VENDORS.contains(vendor.strip().toLowerCase(java.util.Locale.ROOT))
+                && properties.deployment() != EmbeddingProfile.DeploymentMode.MANAGED_SERVICE) {
+            throw new IllegalStateException("edrak.semantic.vendor=" + vendor.strip() + " runs outside ISC, but "
+                    + "edrak.semantic.embedding.deployment is " + properties.deployment() + ". It must be "
+                    + "MANAGED_SERVICE, so the projection ceiling holds (mining checklist C-10).");
+        }
     }
 
     /**

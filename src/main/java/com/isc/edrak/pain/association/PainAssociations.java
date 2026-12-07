@@ -65,6 +65,13 @@ public class PainAssociations {
     private final ObjectMapper json;
     private final Clock clock;
 
+    private com.isc.edrak.semantic.ProjectionCeiling ceiling;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCeiling(com.isc.edrak.semantic.ProjectionCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
     public PainAssociations(JdbcTemplate jdbc, PainAssociationProperties properties,
                             ObjectProvider<EmbeddingModel> embeddings, ObjectProvider<PainRegister> register,
                             ObjectProvider<AuditService> audit, ObjectMapper json, Clock clock) {
@@ -195,8 +202,18 @@ public class PainAssociations {
         if (model == null) {
             return null;
         }
+        // C-10: a statement above the projection ceiling is not sent to an outside embedder: the source then has no
+        // semantic signal at all, and a candidate above it is scored without one.
+        var ceiling = this.ceiling == null ? new com.isc.edrak.semantic.ProjectionCeiling(null) : this.ceiling;
+        if (!ceiling.admits(model.profile(), source.classification())) {
+            return null;
+        }
+        var admitted = candidates.stream().filter(c -> ceiling.admits(model.profile(), c.classification())).toList();
+        if (admitted.isEmpty()) {
+            return null;
+        }
         try {
-            return cosines(model, source, candidates);
+            return cosines(model, source, admitted);
         } catch (RuntimeException failure) {
             log.warn("{}: the semantic signal was not computed ({}); scored without it.", source.ref(),
                     failure.getMessage());

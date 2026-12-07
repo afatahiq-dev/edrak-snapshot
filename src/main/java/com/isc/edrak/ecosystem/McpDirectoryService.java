@@ -482,6 +482,11 @@ public class McpDirectoryService {
         return store.find(id).orElseThrow();
     }
 
+    /** What kind of endpoint this is, as registered; empty when there is none. No caller: nothing is read but the kind. */
+    public java.util.Optional<McpEndpoint.Kind> kindOf(UUID id) {
+        return id == null ? java.util.Optional.empty() : store.find(id).map(McpEndpoint::kind);
+    }
+
     /** The MCPs and tools the conversation may consult right now: a chosen list, and a way in (a kept credential, or none needed). */
     public List<McpEndpoint> consultable() {
         return store.consultable().stream()

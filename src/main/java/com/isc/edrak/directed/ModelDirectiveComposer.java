@@ -56,6 +56,14 @@ public class ModelDirectiveComposer implements DirectiveComposer, DisposableBean
     private final ObjectMapper json;
     private final ThreadPoolExecutor pool;
 
+    /** C-10: the ceiling the conversation model is held to. Null in a unit test: ISC's own model answers. */
+    private com.isc.edrak.common.ModelCeiling ceiling;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCeiling(com.isc.edrak.common.ModelCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
     public ModelDirectiveComposer(ObjectProvider<DirectiveModel> models,
                                   ObjectProvider<OperatingConstitution> constitution, DirectedProperties properties,
                                   ObjectMapper json) {
@@ -134,6 +142,13 @@ public class ModelDirectiveComposer implements DirectiveComposer, DisposableBean
         var model = models.getIfAvailable();
         if (model == null || !model.configured()) {
             throw new ComposeRefusedException(ComposeRefusedException.MODEL_UNAVAILABLE, "no conversation model is configured");
+        }
+        // C-10: the expert's words and the map are held to the objective's ceiling; a model outside ISC is held to its
+        // own. An objective above that is not composed by it: the deterministic fallback answers instead.
+        var objectiveCeiling = ctx.objective() == null ? null : ctx.objective().getClassificationCeiling();
+        if (ceiling != null && !ceiling.admits(objectiveCeiling)) {
+            throw new ComposeRefusedException(ComposeRefusedException.ABOVE_CEILING, "the objective's ceiling ("
+                    + objectiveCeiling + ") is above " + ceiling.outside() + ", the ceiling for a model outside ISC");
         }
         var eoc = constitution.getIfAvailable() == null ? null : constitution.getObject().current().orElse(null);
         var prompt = DirectivePrompt.context(ctx, eoc, json);

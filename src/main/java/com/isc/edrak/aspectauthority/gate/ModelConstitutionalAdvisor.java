@@ -65,6 +65,25 @@ public class ModelConstitutionalAdvisor implements ConstitutionalAdvisor, Dispos
         return t;
     });
 
+    /** C-10: the ceiling the conversation model is held to. Null in a unit test: ISC's own model answers. */
+    private com.isc.edrak.common.ModelCeiling ceiling;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCeiling(com.isc.edrak.common.ModelCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
+    /** The package with each facet's evidence counted, not named. */
+    static Package withoutEvidenceTitles(Package p) {
+        var facets = p.facets() == null ? java.util.List.<FacetEvidence>of() : p.facets().stream()
+                .map(f -> new FacetEvidence(f.facet(), f.evidenceTitles() == null || f.evidenceTitles().isEmpty()
+                        ? java.util.List.of()
+                        : java.util.List.of(f.evidenceTitles().size() + " evidence item(s), not named outside ISC")))
+                .toList();
+        return new Package(p.experienceRef(), p.version(), p.title(), p.humanOutcome(), p.businessOutcome(),
+                p.journeySteps(), facets, p.principles(), p.vision(), p.classification(), p.design());
+    }
+
     public ModelConstitutionalAdvisor(ObjectProvider<DirectiveModel> models, ConstitutionalGateProperties properties,
                                       ObjectMapper json) {
         this.models = models;
@@ -84,9 +103,12 @@ public class ModelConstitutionalAdvisor implements ConstitutionalAdvisor, Dispos
             return Advice.unavailable("not sent to the model: the package is " + level + ", above the advice ceiling "
                     + properties.adviceCeiling());
         }
+        // C-10: a facet's evidence titles are other records' titles with no classification of their own here; under a
+        // model outside ISC only how many there are is shown.
+        var shown = ceiling != null && ceiling.now() != null ? withoutEvidenceTitles(experience) : experience;
         String user;
         try {
-            user = "The experience, as data:\n" + json.writeValueAsString(experience);
+            user = "The experience, as data:\n" + json.writeValueAsString(shown);
         } catch (RuntimeException unwritable) {
             return Advice.unavailable("the package could not be written: " + unwritable.getMessage());
         }

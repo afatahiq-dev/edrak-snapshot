@@ -146,6 +146,9 @@ public class ExperienceRecallService {
                         candidate.score(), Math::max);
             }
             circuitBreaker.recordSuccess();
+        } catch (com.isc.edrak.semantic.EmbeddingWithheldException withheld) {
+            // C-10: words above the ceiling are not sent to an outside embedder; lexical factors alone, no outage.
+            log.debug("Semantic experience discovery skipped: {}", withheld.getMessage());
         } catch (com.isc.edrak.semantic.SemanticIndexException
                  | com.isc.edrak.semantic.EmbeddingException failure) {
             circuitBreaker.recordFailure();

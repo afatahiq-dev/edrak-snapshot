@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
  * <p>Raising {@code outside} is Compliance's decision, not a tuning knob; so is naming a provider as ISC's own.
  */
 @Component
-public class OutboundChatCeiling {
+public class OutboundChatCeiling implements com.isc.edrak.common.ModelCeiling {
 
     /** The request header that lowers the clearance an MCP call is answered with; it never raises one. */
     public static final String HEADER = com.isc.edrak.security.CallerIdentityResolver.HEADER_CLEARANCE_CEILING;
@@ -55,6 +55,7 @@ public class OutboundChatCeiling {
     }
 
     /** The ceiling under a provider outside ISC. */
+    @Override
     public Classification outside() {
         return outside;
     }
@@ -65,12 +66,35 @@ public class OutboundChatCeiling {
     }
 
     /** The ceiling the conversation's model is held to now; null when ISC's own model answers, or none is configured. */
+    @Override
     public Classification now() {
         var live = model.getIfAvailable();
         if (live == null || !live.configured()) {
             return null;
         }
         return isOutside(live.provider()) ? outside : null;
+    }
+
+    /**
+     * Mining checklist C-10: whether a record of this classification may be put in front of the model that answers
+     * now. Always, when ISC's own model answers; under an outside provider, only within {@link #outside}, and an
+     * unclassified record never.
+     */
+    @Override
+    public boolean admits(Classification classification) {
+        var ceiling = now();
+        return ceiling == null || (classification != null && ceiling.isAtLeastAsSensitiveAs(classification));
+    }
+
+    /**
+     * Whether words with no classification of their own may go to the model that answers now: judged by their
+     * confidentiality marker ({@link com.isc.edrak.directed.Phrases#classificationOf}), the rule every outbound path
+     * uses for a person's words. Null and blank words carry nothing.
+     */
+    @Override
+    public boolean admitsWords(String words) {
+        return words == null || words.isBlank()
+                || admits(com.isc.edrak.directed.Phrases.classificationOf(words));
     }
 
     /** The provider answering now, for the words a person is told; empty when none is configured. */

@@ -359,6 +359,10 @@ edrak:
       # Architecture's selection reference after C1 (the verdict the selection
       # rests on). P2 requires it beside the candidate; P1 forbids both.
       selected-by: ${EDRAK_EXTRACTOR_SELECTED_BY:}
+      # Mining checklist C-10: a document above this is not sent to a candidate
+      # that runs outside ISC (anthropic, openai); it is ingested with no
+      # extracted proposals. Raising it is Compliance's decision.
+      ceiling: ${EDRAK_EXTRACTOR_CEILING:INTERNAL}
       batching:
         max-segments-per-call: 60
         max-characters-per-call: 24000

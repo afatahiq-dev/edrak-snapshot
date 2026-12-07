@@ -422,6 +422,12 @@ public class RecallEngine {
             log.warn("Semantic retrieval failed; continuing with lexical search only.", exception);
             warnings.add("The semantic index is unavailable; recall is degraded to lexical "
                     + "search over canonical memory.");
+        } catch (com.isc.edrak.semantic.EmbeddingWithheldException withheld) {
+            // C-10: the question carries a confidentiality marker and the provider runs outside ISC. Not an outage,
+            // so the breaker is not told; the answer comes from lexical search, and the caller is told why.
+            leg.failed = true;
+            warnings.add("Your question carries a confidentiality marker, so it was not sent to the embedding "
+                    + "provider outside ISC; results come from lexical search alone.");
         } catch (EmbeddingException exception) {
             leg.failed = true;
             // Counted too: a provider that cannot embed the question leaves

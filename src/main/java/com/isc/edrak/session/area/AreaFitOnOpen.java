@@ -72,6 +72,14 @@ public class AreaFitOnOpen {
         this.reading = reading;
     }
 
+    /** C-10: the ceiling the conversation model is held to. Null in a unit test: ISC's own model answers. */
+    private com.isc.edrak.common.ModelCeiling ceiling;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCeiling(com.isc.edrak.common.ModelCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(AreaFitOnOpen.class);
 
     public static final String TYPE = "AREA_MISFIT";
@@ -181,7 +189,9 @@ public class AreaFitOnOpen {
     void settle(String sessionPublicId, List<String> declared, DirectiveModel model, boolean offering) {
         try {
             var snapshot = readOnly.execute(status -> snapshot(sessionPublicId, declared));
-            if (snapshot == null || snapshot.judged().isEmpty() || snapshot.stated().isBlank()) {
+            // C-10: under a model outside ISC, words marked confidential are not sent to be judged.
+            if (snapshot == null || snapshot.judged().isEmpty() || snapshot.stated().isBlank()
+                    || (ceiling != null && !ceiling.admitsWords(snapshot.stated()))) {
                 if (snapshot != null) {
                     judged(sessionPublicId, snapshot, declared, null);
                 }
@@ -239,7 +249,8 @@ public class AreaFitOnOpen {
         }
         var areas = new ArrayList<AreaFitJudge.Area>();
         for (var version : registry.confirmedDomains()) {
-            if (version.getKind() != DomainKind.BUSINESS) {
+            if (version.getKind() != DomainKind.BUSINESS
+                    || (ceiling != null && !ceiling.admits(version.getClassification()))) {
                 continue;
             }
             areas.add(new AreaFitJudge.Area(version.getDomain().getCode(), version.getName(),

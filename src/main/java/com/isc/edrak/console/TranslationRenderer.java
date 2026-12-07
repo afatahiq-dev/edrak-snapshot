@@ -78,6 +78,11 @@ public class TranslationRenderer {
         }
     }
 
+    /** Whether the chosen endpoint is ISC's own language endpoint, as the directory holds it now. */
+    static boolean ownEndpoint(McpDirectoryService directory, UUID endpoint) {
+        return directory.kindOf(endpoint).filter(k -> k == com.isc.edrak.ecosystem.McpEndpoint.Kind.LABEEB).isPresent();
+    }
+
     /** A person chooses; a null endpoint hands the Arabic pass back to the conversation's model. */
     public Optional<Choice> choose(UUID endpoint, String tool, String by) {
         var now = Timestamp.from(clock.instant());
@@ -119,6 +124,14 @@ public class TranslationRenderer {
                                    String system, String prompt, String lang) {
         var chosen = choice().orElse(null);
         if (chosen == null || directory == null || caller == null) {
+            return Optional.empty();
+        }
+        // C-10: the Arabic pass carries the words a person reads, which have no classification of their own. Only ISC's
+        // own language endpoint (LABEEB) renders them; any other falls back to the conversation's model, which holds
+        // them to its ceiling (F-014).
+        if (!ownEndpoint(directory, chosen.endpoint())) {
+            log.warn("The Arabic pass is not rendered by {}: only ISC's own language endpoint renders what a person "
+                    + "reads.", chosen.endpoint());
             return Optional.empty();
         }
         try {

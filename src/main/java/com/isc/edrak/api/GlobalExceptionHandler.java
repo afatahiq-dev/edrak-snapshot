@@ -346,6 +346,14 @@ public class GlobalExceptionHandler {
      * systems: one to Qdrant, the other to whatever model
      * {@code edrak.semantic.embedding} points at (ADR-019).
      */
+    /** C-10: the query was above the ceiling for an embedding provider outside ISC; nothing is wrong, nothing was sent. */
+    @ExceptionHandler(com.isc.edrak.semantic.EmbeddingWithheldException.class)
+    public ResponseEntity<ApiError> handleEmbeddingWithheld(com.isc.edrak.semantic.EmbeddingWithheldException exception) {
+        return build(HttpStatus.UNPROCESSABLE_ENTITY,
+                "The query carries a confidentiality marker, so it was not sent to the embedding provider outside "
+                        + "ISC. Use recall (lexical search over canonical memory) instead.");
+    }
+
     @ExceptionHandler(EmbeddingException.class)
     public ResponseEntity<ApiError> handleEmbeddingFailure(EmbeddingException exception) {
         return build(HttpStatus.SERVICE_UNAVAILABLE,

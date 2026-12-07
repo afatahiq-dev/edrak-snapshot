@@ -104,6 +104,11 @@ public class LlmSemanticEvaluator implements SemanticEvaluator {
 
     @Override
     public List<SemanticFinding> evaluate(SemanticContext context) {
+        // C-10: this evaluator's model runs outside ISC. A conversation whose words carry a confidentiality marker is
+        // not sent to it: no findings, as when it has nothing to say.
+        if (!withinCeiling(context)) {
+            return List.of();
+        }
         var answer = provider.complete(SYSTEM, render(context), "semantic_findings", SCHEMA);
         var findings = new ArrayList<SemanticFinding>();
         for (var node : parse(answer).path("findings")) {
@@ -114,6 +119,16 @@ public class LlmSemanticEvaluator implements SemanticEvaluator {
                     node.path("discriminatingQuestion").asText("")));
         }
         return List.copyOf(findings);
+    }
+
+    /** Whether every word the evaluator would be shown is within INTERNAL by its marker. */
+    static boolean withinCeiling(SemanticContext context) {
+        if (com.isc.edrak.directed.Phrases.classificationOf(context.turnText())
+                != com.isc.edrak.common.Classification.INTERNAL) {
+            return false;
+        }
+        return context.priorTurns().stream().allMatch(t -> com.isc.edrak.directed.Phrases.classificationOf(t.text())
+                == com.isc.edrak.common.Classification.INTERNAL);
     }
 
     static String render(SemanticContext context) {

@@ -203,7 +203,11 @@ public class DigestReader implements DisposableBean {
     private boolean sendable(String classification) {
         Classification c;
         try {
-            c = classification == null ? Classification.INTERNAL : Classification.valueOf(classification);
+            // C-10: unknown is not INTERNAL; a point with no classification is not sent.
+            if (classification == null) {
+                return false;
+            }
+            c = Classification.valueOf(classification);
         } catch (IllegalArgumentException unknown) {
             return false;
         }

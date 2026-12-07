@@ -34,8 +34,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * than missing. Raising {@code managed} is Compliance's decision, once R5 is
  * closed — not a tuning knob.
  *
- * <p>Out of scope here, and stated so: a <em>question</em> is embedded to search
- * the index, so what a cleared caller types still reaches the managed provider.
+ * <p>A <em>question</em> is embedded to search the index and has no
+ * classification of its own; since mining checklist C-10 it is held to this
+ * ceiling by its confidentiality marker ({@link QueryCeiling}), so a question
+ * a person marks confidential does not reach the managed provider.
  *
  * @param managed the ceiling under a managed provider; null means INTERNAL
  */

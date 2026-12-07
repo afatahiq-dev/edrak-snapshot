@@ -138,6 +138,13 @@ public class ManufacturingEngine {
     private final ObjectProvider<AssemblyService> assemblies;
     private final ObjectProvider<DecisionService> decisions;
 
+    private com.isc.edrak.enrichment.EnrichmentProperties enrichmentCeiling;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEnrichmentCeiling(com.isc.edrak.enrichment.EnrichmentProperties enrichment) {
+        this.enrichmentCeiling = enrichment;
+    }
+
     public ManufacturingEngine(ExperienceJourneyService journeys, ExperienceRepository experiences,
                                ExperienceVersionRepository versions, ManufacturingTasks tasks, AreaExperts experts,
                                DomainRegistryService domains, ConstitutionService constitution,
@@ -802,6 +809,10 @@ public class ManufacturingEngine {
         var choices = new ArrayList<Map<String, String>>();
         if (codes.contains(EnrichmentKind.DRAFT_PRINCIPLES)) {
             for (var p : constitution.confirmedPrinciples()) {
+                // C-10: a principle's title goes to Helix only within its ceiling.
+                if (enrichmentCeiling != null && !enrichmentCeiling.admits(p.getClassification())) {
+                    continue;
+                }
                 choices.add(Map.of("code", p.getPrinciple().getCode(), "title", Objects.toString(p.getTitle(), "")));
             }
         }

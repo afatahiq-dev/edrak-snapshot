@@ -504,6 +504,10 @@ public class EnrichmentWorker implements EnrichmentWork {
         var caller = callerOf(row.getRequester(), row.getRequestedBy());
         if (row.getKind() == EnrichmentKind.MANUFACTURE) {
             var input = row.getInput();
+            if (!admitsWords(string(input, "name"), string(input, "intent"), string(input, "notes"))) {
+                notAsked(row, caller, row.getAreaCode(), ABOVE_CEILING);
+                return null;
+            }
             return new Job(row.getId(), row.getPublicId(), row.getKind(), row.getTrigger(), caller, null,
                     new EnrichmentPrompt.Idea(string(input, "name"), string(input, "intent"), row.getAreaCode(),
                             null, string(input, "notes")), null);
@@ -516,6 +520,13 @@ public class EnrichmentWorker implements EnrichmentWork {
                     .flatMap(p -> painVersions.findByPainIdAndVersion(p.getId(), painVersion))
                     .orElseThrow(() -> new IllegalStateException(row.getPublicId() + " names a pain version that is "
                             + "not on the record."));
+            // C-10: checked against the ceiling again as it is sent, as Article 11 is below.
+            if (!properties.admits(version.getClassification())
+                    || (row.getKind() == EnrichmentKind.REPAIRED_EXPERIENCES
+                    && !admitsWords(string(row.getInput(), "focus")))) {
+                notAsked(row, caller, painRef, ABOVE_CEILING);
+                return null;
+            }
             // Checked again as it is sent (EOC-001 art. 11): an expert's pain goes only confirmed, and only while the
             // article in force carries the amendment, or proposed while it carries ruling 4's sentence too (ADR-090
             // amendment 1) — whatever was true when the request was recorded.
@@ -551,6 +562,11 @@ public class EnrichmentWorker implements EnrichmentWork {
                 notAsked(row, caller, string(row.getInput(), "linkRef"), LINK_GONE);
                 return null;
             }
+            // C-10: the link's pain and experience are read as they stand now, so their ceiling is too.
+            if (!properties.admits(source.classification())) {
+                notAsked(row, caller, string(row.getInput(), "linkRef"), ABOVE_CEILING);
+                return null;
+            }
             return Job.link(row.getId(), row.getPublicId(), row.getKind(), row.getTrigger(), caller, source);
         }
         if (row.getKind() == EnrichmentKind.DOMAIN_DEFINITION) {
@@ -558,6 +574,10 @@ public class EnrichmentWorker implements EnrichmentWork {
                     Long.parseLong(string(row.getInput(), "domainVersion")));
             if (source == null) {
                 notAsked(row, caller, string(row.getInput(), "domainRef"), DOMAIN_GONE);
+                return null;
+            }
+            if (!properties.admits(source.classification())) {
+                notAsked(row, caller, string(row.getInput(), "domainRef"), ABOVE_CEILING);
                 return null;
             }
             return Job.domain(row.getId(), row.getPublicId(), row.getKind(), row.getTrigger(), caller, source);
@@ -568,6 +588,11 @@ public class EnrichmentWorker implements EnrichmentWork {
                     Long.parseLong(string(row.getInput(), "painVersion")));
             if (source == null) {
                 notAsked(row, caller, string(row.getInput(), "personaCode"), PERSONA_GONE);
+                return null;
+            }
+            // C-10: the persona is read as it stands now (its newest version), so its ceiling is too.
+            if (!properties.admits(source.classification()) || !properties.admits(source.painClassification())) {
+                notAsked(row, caller, string(row.getInput(), "personaCode"), ABOVE_CEILING);
                 return null;
             }
             // Checked again as it is sent (EOC-001 art. 11): the pain's statement goes only as the article in force
@@ -593,6 +618,11 @@ public class EnrichmentWorker implements EnrichmentWork {
         }
         var sessionRef = string(row.getInput(), "sessionRef");
         if (row.getExperienceId() == null) {
+            // C-10: a purpose or a topic's subject is a person's or an agent's words: their marker decides.
+            if (!admitsWords(string(row.getInput(), "purpose"), string(row.getInput(), TopicAsks.SUBJECT))) {
+                notAsked(row, caller, sessionRef, ABOVE_CEILING);
+                return null;
+            }
             // About a conversation with no experience in focus (ADR-053 amendment 3): its area and purpose only, or —
             // on a topic it moved to (ADR-079) — its area and that topic's subject.
             return new Job(row.getId(), row.getPublicId(), row.getKind(), row.getTrigger(), caller, null, null, null,
@@ -602,6 +632,10 @@ public class EnrichmentWorker implements EnrichmentWork {
         var version = experienceVersions.findByExperienceIdAndVersion(row.getExperienceId(), row.getExperienceVersion())
                 .orElseThrow(() -> new IllegalStateException(row.getPublicId() + " names an experience version "
                         + "that is not on the record."));
+        if (!properties.admits(version.getClassification())) {
+            notAsked(row, caller, row.getPublicId(), ABOVE_CEILING);
+            return null;
+        }
         var facets = row.getKind() == EnrichmentKind.FACETS || row.getKind() == EnrichmentKind.FACET_DRAFT
                 ? List.of(String.valueOf(string(row.getInput(), "facets")).split(",")) : List.<String>of();
         return new Job(row.getId(), row.getPublicId(), row.getKind(), row.getTrigger(), caller, sourceOf(version),
@@ -646,6 +680,24 @@ public class EnrichmentWorker implements EnrichmentWork {
     }
 
     /** Why a pain was not sent after all (EOC-001 art. 11; ADR-090), as the request's failure says it. */
+    /** C-10: what was to be sent is above the ceiling now, whatever it was when the request was recorded. */
+    public static final String ABOVE_CEILING = "above the ceiling for the external advisor when it was to be sent "
+            + "(edrak.enrichment.ceiling): nothing was sent";
+
+    /**
+     * Mining checklist C-10: whether words with no classification of their own (a person's idea, a focus, a session's
+     * purpose) may go to the external advisor: judged by their confidentiality marker, as every other outbound path
+     * judges a person's words.
+     */
+    boolean admitsWords(String... words) {
+        for (var w : words) {
+            if (w != null && !properties.admits(Phrases.classificationOf(w))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static final String HELD_BACK = "held back: an expert's pain goes to the external advisor only once a "
             + "person confirmed it, and only under the amended EOC-001 Article 11";
 
@@ -2249,6 +2301,14 @@ public class EnrichmentWorker implements EnrichmentWork {
                         EnrichmentStatus.REFUSED, ("%s is held at %s; EdrakQi describes nothing above %s to an outside "
                                 + "agent (edrak.enrichment.ceiling).").formatted(conversation.sessionRef(), clearance,
                                 properties.ceiling()), null, clearance);
+                return true;
+            }
+            // C-10: the purpose is the session's own words; a confidentiality marker in it keeps it inside ISC.
+            if (!admitsWords((String) input.get("purpose"))) {
+                record(kind, null, null, conversation.areaCode(), input, EnrichmentStatus.REFUSED,
+                        ("%s's purpose carries a confidentiality marker; EdrakQi describes nothing above %s to an "
+                                + "outside agent (edrak.enrichment.ceiling).").formatted(conversation.sessionRef(),
+                                properties.ceiling()), null, Classification.CONFIDENTIAL);
                 return true;
             }
             if (!take()) {

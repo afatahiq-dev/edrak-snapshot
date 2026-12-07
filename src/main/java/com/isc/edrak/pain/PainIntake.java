@@ -144,6 +144,25 @@ public class PainIntake {
      * @param distinctFrom  pains ({@code PAIN-…}) the agent says these words are NOT, though their wording is close
      *                      (C-09): a score never decides alone that two sayings are one pain; optional
      */
+    /**
+     * Mining checklist C-10: the classification the words brought are held to when they leave ISC (the pain index's
+     * outside embedder): the most sensitive of the pain they stand on, the classification the agent gave them, and
+     * their own confidentiality marker. Unknown (null) when the pain's is, so the ceiling refuses it.
+     */
+    static Classification outbound(Classification standing, BroughtPain brought) {
+        if (standing == null) {
+            return null;
+        }
+        var most = standing;
+        for (var c : new Classification[] {brought.classification(),
+                com.isc.edrak.directed.Phrases.classificationOf(brought.statement())}) {
+            if (c != null && c.isAtLeastAsSensitiveAs(most)) {
+                most = c;
+            }
+        }
+        return most;
+    }
+
     public record BroughtPain(String sessionId, String statement, String language, String domain,
                               List<String> quotes, String experienceRef, String relation, String feltBy,
                               List<String> personaCodes, Classification classification, String inspiredBy,
@@ -442,7 +461,7 @@ public class PainIntake {
         if (!superseding && !corroborated) {
             // ADR-046 amendment 4, in shadow: after this commits, the pain index is asked what it would have done.
             events.publishEvent(new PainIntakeHeard(painRef, (int) standing.getVersion(), standing.getAreaCode(),
-                    brought.statement().strip(), standing.getClassification(),
+                    brought.statement().strip(), outbound(standing.getClassification(), brought),
                     matched ? Verdict.MATCHED.name() : Verdict.NOT_ON_LIST.name(), best, weigh, session.getPublicId(),
                     clock.instant()));
         }
@@ -598,7 +617,7 @@ public class PainIntake {
                     clock.instant()));
         }
         events.publishEvent(new PainIntakeHeard(painRef, (int) standing.getVersion(), standing.getAreaCode(),
-                brought.statement().strip(), standing.getClassification(),
+                brought.statement().strip(), outbound(standing.getClassification(), brought),
                 matched ? Verdict.MATCHED.name() : Verdict.NOT_ON_LIST.name(), best, weigh, request.sessionId(),
                 clock.instant()));
         var next = matched

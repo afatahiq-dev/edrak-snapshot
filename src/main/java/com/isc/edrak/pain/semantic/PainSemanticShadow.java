@@ -101,8 +101,8 @@ public class PainSemanticShadow {
     void record(PainIntakeHeard heard) {
         String wouldBe;
         PainSemanticIndex.Nearest nearest = null;
-        var classification = heard.classification() == null ? Classification.INTERNAL : heard.classification();
-        if (!index.available() || !index.admits(classification)) {
+        // C-10: an unknown classification is refused by the ceiling, never read as INTERNAL.
+        if (!index.available() || !index.admits(heard.classification())) {
             wouldBe = "UNAVAILABLE";
         } else {
             // A pain just proposed is not its own twin; a matched pain may well be the nearest, and should be.

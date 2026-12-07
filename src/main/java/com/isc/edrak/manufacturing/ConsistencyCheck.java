@@ -1,5 +1,6 @@
 package com.isc.edrak.manufacturing;
 
+import com.isc.edrak.common.Classification;
 import com.isc.edrak.common.ContentHash;
 import com.isc.edrak.directed.DirectiveModel;
 import org.slf4j.Logger;
@@ -52,6 +53,12 @@ public class ConsistencyCheck {
     public static final String CONFLICT = "CONFLICT";
     public static final String UNRESOLVED = "UNRESOLVED";
 
+    /** C-10: why a check is left to a person when the model answering runs outside ISC. */
+    static final String WORDS_ABOVE_CEILING = "the words carry a confidentiality marker and the model runs outside ISC: "
+            + "not sent";
+    static final String RECORDS_ABOVE_CEILING = "some confirmed records are above the ceiling for the model outside "
+            + "ISC and were not shown to it";
+
     static final Duration TIMEOUT = Duration.ofSeconds(60);
     static final Duration REMEMBERED = Duration.ofMinutes(15);
     static final int MAX_TOKENS = 1500;
@@ -66,7 +73,12 @@ public class ConsistencyCheck {
             from the proposed statement>", "why": "<one sentence>"}]}. Quote exactly; never paraphrase.""";
 
     /** One confirmed statement the words are checked against. */
-    public record ConsistencyCandidate(String ref, String kind, String statement) {
+    public record ConsistencyCandidate(String ref, String kind, String statement,
+                                       @com.fasterxml.jackson.annotation.JsonIgnore Classification classification) {
+
+        public ConsistencyCandidate(String ref, String kind, String statement) {
+            this(ref, kind, statement, null);
+        }
     }
 
     /** One conflict, as the model named it and the record bears out. */
@@ -124,6 +136,14 @@ public class ConsistencyCheck {
         this.clock = clock;
     }
 
+    /** C-10: the ceiling the conversation model is held to; absent in a context without the console. */
+    private com.isc.edrak.common.ModelCeiling ceiling;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCeiling(com.isc.edrak.common.ModelCeiling ceiling) {
+        this.ceiling = ceiling;
+    }
+
     /** The principles in force (ADR-095 ruling 2): during an enactment's notice, the version it supersedes. */
     private com.isc.edrak.constitution.ConstitutionInForce inForce;
 
@@ -164,8 +184,17 @@ public class ConsistencyCheck {
         if (model == null || !model.configured()) {
             return new ConsistencyResult(UNRESOLVED, List.of(), candidates, null, "no model is configured to judge it", now.toString());
         }
+        // C-10: under a model outside ISC, only what is within its ceiling is shown to it; what is held back leaves the
+        // check unresolved rather than clear, so a person judges it.
+        if (ceiling != null && !ceiling.admitsWords(words)) {
+            return new ConsistencyResult(UNRESOLVED, List.of(), candidates, null, WORDS_ABOVE_CEILING, now.toString());
+        }
+        var sent = ceiling == null ? candidates : candidates.stream().filter(c -> ceiling.admits(c.classification())).toList();
+        if (sent.isEmpty()) {
+            return new ConsistencyResult(UNRESOLVED, List.of(), candidates, null, RECORDS_ABOVE_CEILING, now.toString());
+        }
         var user = new StringBuilder("The proposed statement:\n").append(words.strip()).append("\n\nThe confirmed candidates:\n");
-        for (var c : candidates) {
+        for (var c : sent) {
             user.append("- ref ").append(c.ref()).append(" (").append(c.kind()).append("): ").append(c.statement().strip())
                     .append('\n');
         }
@@ -186,7 +215,14 @@ public class ConsistencyCheck {
             call.cancel(true);
             return new ConsistencyResult(UNRESOLVED, List.of(), candidates, who, "interrupted", now.toString());
         }
-        return read(text, words, candidates, who, now, json);
+        var result = read(text, words, sent, who, now, json);
+        if (sent.size() < candidates.size()) {
+            return CLEAR.equals(result.outcome())
+                    ? new ConsistencyResult(UNRESOLVED, List.of(), candidates, who, RECORDS_ABOVE_CEILING, now.toString())
+                    : new ConsistencyResult(result.outcome(), result.conflicts(), candidates, who, result.reason(),
+                            result.checkedAt());
+        }
+        return result;
     }
 
     /** The model's answer as a result; out of shape, or a candidate left unjudged, is UNRESOLVED, never CLEAR. */
@@ -243,45 +279,49 @@ public class ConsistencyCheck {
     List<ConsistencyCandidate> candidates(String experienceRef, String exclude) {
         var out = new ArrayList<ConsistencyCandidate>();
         // Its own confirmed version.
-        for (var row : jdbc.queryForList("SELECT v.version, v.intent, v.desired_human_outcome, v.desired_business_outcome, "
+        for (var row : jdbc.queryForList("SELECT v.version, v.classification, v.intent, v.desired_human_outcome, v.desired_business_outcome, "
                 + "v.principle_codes FROM experience_version v JOIN experience e ON e.id = v.experience_id "
                 + "WHERE e.public_id = ? AND v.state = 'CONFIRMED'", experienceRef)) {
             var ref = experienceRef + "@" + row.get("version");
-            add(out, ref, "experience intent", row.get("intent"));
-            add(out, ref, "desired human outcome", row.get("desired_human_outcome"));
-            add(out, ref, "desired business outcome", row.get("desired_business_outcome"));
+            var c = row.get("classification");
+            add(out, ref, "experience intent", row.get("intent"), c);
+            add(out, ref, "desired human outcome", row.get("desired_human_outcome"), c);
+            add(out, ref, "desired business outcome", row.get("desired_business_outcome"), c);
         }
         // The confirmed transaction patterns that name it: their statements, rule by rule.
-        for (var row : jdbc.queryForList("SELECT tp.public_id, v.version, v.summary, v.money_flow, v.settlement, "
+        for (var row : jdbc.queryForList("SELECT tp.public_id, v.version, v.classification, v.summary, v.money_flow, v.settlement, "
                 + "array_to_string(v.trust_rules, E'\\n') AS trust, array_to_string(v.dispute_rules, E'\\n') AS dispute "
                 + "FROM transaction_pattern_version v JOIN transaction_pattern tp ON tp.id = v.pattern_id "
                 + "WHERE v.state = 'CONFIRMED' AND ? = ANY(v.experience_refs)", experienceRef)) {
             var ref = row.get("public_id") + "@" + row.get("version");
-            add(out, ref, "transaction pattern summary", row.get("summary"));
-            add(out, ref, "money flow", row.get("money_flow"));
-            add(out, ref, "settlement", row.get("settlement"));
+            var c = row.get("classification");
+            add(out, ref, "transaction pattern summary", row.get("summary"), c);
+            add(out, ref, "money flow", row.get("money_flow"), c);
+            add(out, ref, "settlement", row.get("settlement"), c);
             for (var rule : String.valueOf(row.get("trust") == null ? "" : row.get("trust")).split("\n")) {
-                add(out, ref, "trust rule", rule);
+                add(out, ref, "trust rule", rule, c);
             }
             for (var rule : String.valueOf(row.get("dispute") == null ? "" : row.get("dispute")).split("\n")) {
-                add(out, ref, "dispute rule", rule);
+                add(out, ref, "dispute rule", rule, c);
             }
         }
         // The confirmed pains linked to it.
-        for (var row : jdbc.queryForList("SELECT p.public_id, pv.version, pv.statement FROM pain_relationship r "
+        for (var row : jdbc.queryForList("SELECT p.public_id, pv.version, pv.classification, pv.statement FROM pain_relationship r "
                 + "JOIN experience e ON e.id = r.experience_id JOIN pain p ON p.id = r.pain_id "
                 + "JOIN pain_version pv ON pv.pain_id = p.id AND pv.state = 'CONFIRMED' "
                 + "WHERE e.public_id = ? AND r.state = 'CONFIRMED'", experienceRef)) {
-            add(out, row.get("public_id") + "@" + row.get("version"), "pain", row.get("statement"));
+            add(out, row.get("public_id") + "@" + row.get("version"), "pain", row.get("statement"),
+                    row.get("classification"));
         }
         // Knowledge confirmed for it, except the entry these words would replace.
-        for (var row : jdbc.queryForList("SELECT ke.public_id, kv.version, kv.title, kv.content FROM knowledge_version kv "
+        for (var row : jdbc.queryForList("SELECT ke.public_id, kv.version, kv.classification, kv.title, kv.content FROM knowledge_version kv "
                 + "JOIN knowledge_entry ke ON ke.id = kv.knowledge_id WHERE kv.state = 'CONFIRMED' "
                 + "AND ? = ANY(kv.concept_codes)", "experience:" + experienceRef)) {
             if (exclude != null && exclude.equals(row.get("public_id"))) {
                 continue;
             }
-            add(out, row.get("public_id") + "@" + row.get("version"), "knowledge: " + row.get("title"), row.get("content"));
+            add(out, row.get("public_id") + "@" + row.get("version"), "knowledge: " + row.get("title"), row.get("content"),
+                    row.get("classification"));
         }
         // The principles it names, as the Constitution states them.
         var named = jdbc.queryForList("SELECT DISTINCT unnest(v.principle_codes) FROM experience_version v "
@@ -290,20 +330,33 @@ public class ConsistencyCheck {
         if (inForce != null) {
             for (var p : inForce.experienceByCodes(named)) {
                 add(out, "principle:" + p.getPrinciple().getCode() + "@" + p.getVersion(), "principle: " + p.getTitle(),
-                        p.getInterpretation());
+                        p.getInterpretation(), p.getClassification());
             }
         }
         // Its confirmed decisions.
-        for (var row : jdbc.queryForList("SELECT d.public_id, d.title, d.decision FROM decision_record d "
+        for (var row : jdbc.queryForList("SELECT d.public_id, d.classification, d.title, d.decision FROM decision_record d "
                 + "JOIN experience e ON e.id = d.experience_id WHERE e.public_id = ? AND d.state = 'CONFIRMED'", experienceRef)) {
-            add(out, String.valueOf(row.get("public_id")), "decision: " + row.get("title"), row.get("decision"));
+            add(out, String.valueOf(row.get("public_id")), "decision: " + row.get("title"), row.get("decision"),
+                    row.get("classification"));
         }
         return out;
     }
 
-    private static void add(List<ConsistencyCandidate> out, String ref, String kind, Object statement) {
+    private static void add(List<ConsistencyCandidate> out, String ref, String kind, Object statement,
+                            Object classification) {
         if (statement != null && !String.valueOf(statement).isBlank()) {
-            out.add(new ConsistencyCandidate(ref, kind, String.valueOf(statement).strip()));
+            out.add(new ConsistencyCandidate(ref, kind, String.valueOf(statement).strip(), classificationOf(classification)));
+        }
+    }
+
+    private static Classification classificationOf(Object value) {
+        if (value instanceof Classification c) {
+            return c;
+        }
+        try {
+            return value == null ? null : Classification.valueOf(String.valueOf(value));
+        } catch (IllegalArgumentException unknown) {
+            return null;
         }
     }
 }
