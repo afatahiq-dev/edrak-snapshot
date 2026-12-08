@@ -114,6 +114,15 @@ public class RecallEngine {
     private final GraphProperties graphProperties;
     private final RankingProperties ranking;
     private final AnswerabilityMeasure answerability;
+
+    /** C-12: each result held to the floor that decided the answer (edrak.recall.floor-each-result). */
+    private boolean floorEachResult = true;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setFloorEachResult(@org.springframework.beans.factory.annotation.Value(
+            "${edrak.recall.floor-each-result:true}") boolean floorEachResult) {
+        this.floorEachResult = floorEachResult;
+    }
     private final ExperienceRecallService experienceRecallService;
     private final ExperienceContextAssembler experienceContext;
     private final com.isc.edrak.domain.DomainRegistryService domainRegistry;
@@ -299,7 +308,27 @@ public class RecallEngine {
         }
 
         var limit = query.limit() == null || query.limit() <= 0 ? DEFAULT_LIMIT : query.limit();
-        var selected = scored.stream().limit(limit).toList();
+        // Mining checklist C-12: no result below the floor fills the answer. The floor decided that the best
+        // candidate answers; each other one is held to the same floor, so the list is what bears on the question,
+        // not the ten nearest. How many of the ten were held back goes to the audit row only.
+        var ranked = scored.stream().limit(limit).toList();
+        var selected = floorEachResult
+                ? scored.stream().filter(c -> answerability.bears(evidence, c, semantic, intent)).limit(limit).toList()
+                : ranked;
+        var belowFloor = floorEachResult
+                ? (int) ranked.stream().filter(c -> !answerability.bears(evidence, c, semantic, intent)).count()
+                : 0;
+        if (belowFloor > 0) {
+            warnings.add("Only the results that bear on the question are returned; nearer-ranked ones that did not "
+                    + "clear the relevance floor are left out rather than offered to fill the answer.");
+        }
+        var support = selected.stream()
+                .map(c -> {
+                    var value = answerability.supportOf(evidence, c, semantic, intent);
+                    return value == null ? null : Math.round(value * 10000.0) / 10000.0;
+                })
+                .map(v -> v == null ? (Object) "not measured" : (Object) v)
+                .toList();
 
         // recordRead, not recordAllowed: this method is read-only, and an audit
         // row written into a read-only transaction is never flushed.
@@ -311,19 +340,24 @@ public class RecallEngine {
         // never flushed.
         auditService.recordRead(caller, ACTION_RECALL, OBJECT_RECALL,
                 UUID.fromString(queryId), null, null,
-                Map.of("queryId", queryId,
-                        "question", intent.normalizedQuestion(),
-                        "returned", selected.size(),
+                Map.ofEntries(Map.entry("queryId", queryId),
+                        Map.entry("question", intent.normalizedQuestion()),
+                        Map.entry("returned", selected.size()),
+                        // C-12: what each returned result scored on the deciding measure, and how many of the
+                        // nearest the limit would have taken were held back below the floor.
+                        Map.entry("returnedSupport", support),
+                        Map.entry("belowFloor", belowFloor),
+                        Map.entry("floorEachResult", floorEachResult),
                         // Which objects were relied on (ADR-039): standing counts these.
-                        "returnedIds", selected.stream().map(c -> c.version().getEntry().getPublicId()).toList(),
-                        "conflicts", conflicts.size(),
+                        Map.entry("returnedIds", selected.stream().map(c -> c.version().getEntry().getPublicId()).toList()),
+                        Map.entry("conflicts", conflicts.size()),
                         // ADR-099, audit only: which recorded contradictions were surfaced, and the areas asked
                         // about, so what recall did can be measured. The response is not touched.
-                        "contradictionRefs", List.copyOf(contradictionRefs),
-                        "domains", List.copyOf(intent.domains()),
-                        "temporalIntent", intent.temporalIntent().name(),
+                        Map.entry("contradictionRefs", List.copyOf(contradictionRefs)),
+                        Map.entry("domains", List.copyOf(intent.domains())),
+                        Map.entry("temporalIntent", intent.temporalIntent().name()),
                         // Which rule decided, and against what floor from where.
-                        "answerability", answerabilityDetail));
+                        Map.entry("answerability", answerabilityDetail)));
 
         // Step 14, continued: experience memory. Section 24 asks Edrak to
         // return "prior Merchant Onboarding experience, reusable pattern,

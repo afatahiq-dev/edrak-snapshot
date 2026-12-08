@@ -448,6 +448,10 @@ edrak:
   recall:
     default-state: CONFIRMED
     default-top-k: 20
+    # Mining checklist C-12 (owner, 8 December 2026): no result below the relevance floor fills an answer. The floor
+    # decides whether the best candidate answers; with this on, every other result is held to the same floor, so an
+    # answer is what bears on the question, not the ten nearest. Off returns the ten nearest, as before.
+    floor-each-result: ${EDRAK_RECALL_FLOOR_EACH_RESULT:true}
     # Section 11.1: these reorder candidates that have already passed every
     # hard gate. No weight can promote something the caller may not see.
     ranking:

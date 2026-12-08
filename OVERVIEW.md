@@ -102,7 +102,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 - **A transactional outbox** (`outbox/`) projects changes to:
   - **Qdrant**, the semantic index: embeddings of knowledge and experiences, used for similarity recall. It is a projection and can be rebuilt from PostgreSQL.
   - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.
-- **Hybrid recall** (`recall/`) interprets the intent, combines semantic, lexical and graph retrieval, ranks the results, detects conflicts, and answers in a fixed contract. It applies relevance floors calibrated per embedding profile, and it never returns something below the floor just to have an answer.
+- **Hybrid recall** (`recall/`) interprets the intent, combines semantic, lexical and graph retrieval, ranks the results, detects conflicts, and answers in a fixed contract. It applies relevance floors calibrated per embedding profile, and it never returns something below the floor just to have an answer. The floor holds for every result returned, not only the best one (C-12): a nearer-ranked result that does not bear on the question is left out rather than offered to fill the answer, the answer says so, and the audit records each returned result's support and how many were left out (`AnswerabilityMeasure.bears`, switch `edrak.recall.floor-each-result`).
 - **The perception is frozen.** The embedding profile and recall behaviour are versioned and measured (`geometry/`, `recallvalue/`, `semantic/`), so they don't drift silently.
 - **A separate pain index** (`pain/semantic/`) matches pains said again in other words, in its own Qdrant collection, kept out of recall. It currently runs in shadow: it records what it would have matched without changing intake.
 
@@ -121,7 +121,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 
 ## 9. Code map
 
-Everything is under `src/main/java/com/isc/edrak/`: 72 packages and 1,284 Java source files. The most important, by concern:
+Everything is under `src/main/java/com/isc/edrak/`: 72 packages and 1,290 Java source files. The most important, by concern:
 
 | Concern | Packages |
 |---|---|

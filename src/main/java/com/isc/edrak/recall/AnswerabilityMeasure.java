@@ -380,20 +380,10 @@ public final class AnswerabilityMeasure {
         var best = 0.0;
         String bestId = null;
         for (var candidate : survivors) {
-            var version = candidate.version();
-            var haystack = new StringBuilder()
-                    .append(' ').append(nullSafe(version.getTitle()))
-                    .append(' ').append(nullSafe(version.getContent()))
-                    .append(' ').append(String.join(" ", version.getDomainCodes()))
-                    .append(' ').append(String.join(" ", version.getConceptCodes()))
-                    .toString().toLowerCase(Locale.ROOT);
-            var met = intent.terms().stream()
-                    .filter(term -> covers(haystack, term.toLowerCase(Locale.ROOT)))
-                    .count();
-            var coverage = (double) met / intent.terms().size();
+            var coverage = coverageOf(candidate, intent);
             if (coverage > best) {
                 best = coverage;
-                bestId = version.getEntry().getId().toString();
+                bestId = candidate.version().getEntry().getId().toString();
             }
         }
         var answerable = best >= coverageFloor;
@@ -401,6 +391,55 @@ public final class AnswerabilityMeasure {
                 best, coverageFloor, null,
                 why + String.format(Locale.ROOT, " Best term coverage %.2f against a floor of %.2f.",
                         best, coverageFloor));
+    }
+
+    /** The share of the question's significant terms this candidate meets; 1.0 when the question carries none. */
+    static double coverageOf(ScoredCandidate candidate, RecallIntent intent) {
+        if (intent.terms().isEmpty()) {
+            return 1.0;
+        }
+        var version = candidate.version();
+        var haystack = new StringBuilder()
+                .append(' ').append(nullSafe(version.getTitle()))
+                .append(' ').append(nullSafe(version.getContent()))
+                .append(' ').append(String.join(" ", version.getDomainCodes()))
+                .append(' ').append(String.join(" ", version.getConceptCodes()))
+                .toString().toLowerCase(Locale.ROOT);
+        var met = intent.terms().stream()
+                .filter(term -> covers(haystack, term.toLowerCase(Locale.ROOT)))
+                .count();
+        return (double) met / intent.terms().size();
+    }
+
+    // ------------------------------------------------------------ each result
+
+    /**
+     * Mining checklist C-12: whether this one candidate bears on the question, by the measure that decided the
+     * answer. The decision above is about the best candidate; an answer is then built from the candidates that each
+     * clear the same floor, never filled to the limit from those that do not.
+     * <ul>
+     *   <li>{@value #FLOOR_VERSION}: its own cosine is above the floor. A candidate the semantic index did not find
+     *       (admitted by the lexical arm or the graph alone) has no cosine and does not bear: one shared word is how a
+     *       question about cold-chain temperatures reaches every merchant rule.</li>
+     *   <li>{@value #COVERAGE_VERSION}: its own term coverage reaches the coverage floor.</li>
+     * </ul>
+     * The candidate that decided always bears, so an answered recall is never emptied by this.
+     */
+    public boolean bears(Evidence evidence, ScoredCandidate candidate, Map<UUID, Double> pool, RecallIntent intent) {
+        return supportOf(evidence, candidate, pool, intent) != null;
+    }
+
+    /** What this candidate scored on the measure that decided, if it clears that measure's floor; null if not. */
+    public Double supportOf(Evidence evidence, ScoredCandidate candidate, Map<UUID, Double> pool, RecallIntent intent) {
+        if (evidence == null || !evidence.answerable()) {
+            return null;
+        }
+        if (FLOOR_VERSION.equals(evidence.measure())) {
+            var cosine = pool.get(candidate.version().getEntry().getId());
+            return cosine != null && cosine > evidence.floor() ? cosine : null;
+        }
+        var coverage = coverageOf(candidate, intent);
+        return coverage >= evidence.floor() ? coverage : null;
     }
 
     /** A term is met by a word sharing its first six characters, either way round. */
