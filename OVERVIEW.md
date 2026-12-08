@@ -93,7 +93,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
   - startup refuses an outside embedding vendor not declared MANAGED_SERVICE, and a Helix feedback ceiling set above the request ceiling.
 
   An unclassified record is never sent outside. Production embeds through a managed provider, so `QueryCeiling` engages there; the chat runs on ISC's own model, so the conversation ceiling does not.
-- **Audit.** Every read of people's conversations is recorded. The **Wire** (`wire/`) logs every packet on every channel, and every agent action is in the activity log.
+- **Audit.** Every read of people's conversations is recorded, by anyone but the agent that holds the conversation, before the words are served (C-11). A read by someone acting for the conversation's principal is `SESSION_READ`; a read across principals is `SESSION_READ_ACROSS_PRINCIPALS`; console chats, the Wire, a person's own channel conversations and sealed sources have their own read actions (`AuditActions` lists which actions are reads). The read-audit writer refuses a read whose row it cannot write. The **Wire** (`wire/`) logs every packet on every channel, and every agent action is in the activity log.
 - **Standing rules** (`standingrule/`) can confirm routine knowledge automatically, per area. They run in dry-run first.
 
 ## 7. Memory and recall

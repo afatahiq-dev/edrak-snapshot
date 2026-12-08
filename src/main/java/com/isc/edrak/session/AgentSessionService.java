@@ -2429,6 +2429,7 @@ public class AgentSessionService {
         if (caller.isAgent()) {
             // A second agent, whatever it holds, reads only its own principals'.
             if (standsFor(mine, session.getOwningPrincipal())) {
+                forThePrincipal(session, caller, mine, purpose);
                 return session;
             }
             throw new NotAuthorizedException("Session " + publicId + " is not one of yours; a conversation is read by "
@@ -2438,10 +2439,31 @@ public class AgentSessionService {
             throw new NotAuthorizedException("Session " + publicId + " is not one of yours; it is visible to the agent "
                     + "that holds it and to validators. Use the id edrak.relationship_open returned to you.");
         }
-        if (!standsFor(mine, session.getOwningPrincipal())) {
+        if (standsFor(mine, session.getOwningPrincipal())) {
+            forThePrincipal(session, caller, mine, purpose);
+        } else {
             acrossPrincipals(session, caller, mine, purpose);
         }
         return session;
+    }
+
+    /** Mining checklist C-11: a read by one who acts for the conversation's principal, but is not its agent. */
+    static final String SESSION_READ = "SESSION_READ";
+
+    /**
+     * A read of a principal's conversation by somebody acting for that principal who is not the agent holding it,
+     * written down (mining checklist C-11). Every read of a person's conversation by anyone but its own agent leaves
+     * a row; until this, only a read across principals did, and a colleague of the same business read silently. As
+     * with every read audit, a row that cannot be written refuses the read ({@code ReadAuditWriter}).
+     */
+    private void forThePrincipal(AgentSession session, CallerIdentity caller, java.util.Set<String> mine, String purpose) {
+        audit.recordRead(caller, SESSION_READ, OBJECT_AGENT_SESSION, session.getId(), session.getPublicId(), null,
+                Map.of("owningPrincipal", String.valueOf(session.getOwningPrincipal()),
+                        "readerPrincipal", String.join(", ", mine),
+                        "purpose", purpose == null ? "not stated" : purpose,
+                        "standing", caller.isAgent() ? "an agent acting for the same principal"
+                                : "a person acting for the same principal",
+                        "grants", "inspection only; no authority to confirm"));
     }
 
     /**
@@ -2480,25 +2502,22 @@ public class AgentSessionService {
                 caller.subject(), session.getPublicId(), purpose,
                 session.getOwningPrincipal() == null ? "nobody" : session.getOwningPrincipal(),
                 mine.isEmpty() ? "a principal the realm does not say" : String.join(", ", mine));
-        try {
-            // recordRead, not recordAllowed: this is a read path, and an audit
-            // row written from a read-only transaction is never flushed —
-            // the call looks right and the trail stays empty. The service says
-            // so in its own javadoc, and the test below is what caught it.
-            audit.recordRead(caller, "SESSION_READ_ACROSS_PRINCIPALS", OBJECT_AGENT_SESSION, session.getId(),
-                    session.getPublicId(), null,
-                    Map.of("owningPrincipal", String.valueOf(session.getOwningPrincipal()),
-                            "readerPrincipal", mine.isEmpty()
-                                    ? "unknown — the realm states no authorized principals for this actor" : String.join(", ", mine),
-                            // Architecture requires an ordinary cross-principal read to carry
-                            // authorization, a known purpose and an immutable record — and to
-                            // stay distinct from authority to confirm anything (ruling, E2).
-                            "purpose", purpose == null ? "not stated" : purpose,
-                            "standing", "validate scope, pending the enterprise authority of ADR-049",
-                            "grants", "inspection only; no authority to confirm"));
-        } catch (RuntimeException notWritten) {
-            log.warn("Could not record a cross-principal read of {}: {}", session.getPublicId(), notWritten.getMessage());
-        }
+        // recordRead, not recordAllowed: this is a read path, and an audit
+        // row written from a read-only transaction is never flushed —
+        // the call looks right and the trail stays empty. The service says
+        // so in its own javadoc, and the test below is what caught it. A row that cannot be written refuses the
+        // read (mining checklist C-11): it used to be caught here and the read served unrecorded.
+        audit.recordRead(caller, "SESSION_READ_ACROSS_PRINCIPALS", OBJECT_AGENT_SESSION, session.getId(),
+                session.getPublicId(), null,
+                Map.of("owningPrincipal", String.valueOf(session.getOwningPrincipal()),
+                        "readerPrincipal", mine.isEmpty()
+                                ? "unknown — the realm states no authorized principals for this actor" : String.join(", ", mine),
+                        // Architecture requires an ordinary cross-principal read to carry
+                        // authorization, a known purpose and an immutable record — and to
+                        // stay distinct from authority to confirm anything (ruling, E2).
+                        "purpose", purpose == null ? "not stated" : purpose,
+                        "standing", "validate scope, pending the enterprise authority of ADR-049",
+                        "grants", "inspection only; no authority to confirm"));
     }
 
     private static void requireLive(AgentSession session) {
