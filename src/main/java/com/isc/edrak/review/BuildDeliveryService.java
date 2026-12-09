@@ -311,6 +311,19 @@ public class BuildDeliveryService {
                             + "now serves the step (POST /api/v1/capability-gaps/{GAP}/resolve); the builder reports "
                             + "BUILT again naming each step it closed.");
         }
+        // C-14: the full experience is delivered only while it still stands as it stood at the hand-off. Read now:
+        // the version handed over is still the confirmed one, every facet covered, a confirmed transaction pattern,
+        // and every step of the assembly handed over on a capability ISC confirmed (none retired since) or an owned gap.
+        var standing = liveRechecks ? notStandingNow(row, caller) : List.<String>of();
+        if (!standing.isEmpty()) {
+            audit.recordDenied(caller, ACTION_LIVE, OBJECT, null, row.publicId(), row.experienceVersion(),
+                    Map.of("reason", "no longer deliverable", "failed", standing));
+            throw new RefusedException(NOT_DELIVERABLE_NOW, 409, row.publicId() + " cannot go LIVE: "
+                    + row.experiencePublicId() + " no longer stands as it was handed over. "
+                    + String.join("; ", standing) + ".",
+                    "Put the record right (confirm the version, the pattern, the capability or the facet that no "
+                            + "longer stands), or withdraw the build and hand the experience over again.");
+        }
         if (blank(note)) {
             throw new RefusedException("REASON_REQUIRED", 422, "Say what you accepted: the note is kept with the build.",
                     "e.g. \"Tried it at the branch; it runs as delivered.\"");
@@ -365,6 +378,99 @@ public class BuildDeliveryService {
                 episodePublicId, row.publicId(), caller.subject(), Timestamp.from(clock.instant()));
         audit.recordAllowed(caller, ACTION_EPISODE_LINKED, OBJECT, null, row.publicId(), row.experienceVersion(),
                 Map.of("episode", episodePublicId));
+    }
+
+    /** C-14: LIVE refused because the experience no longer stands as it was handed over. */
+    public static final String NOT_DELIVERABLE_NOW = "NOT_DELIVERABLE_NOW";
+
+    /** C-14's re-read at LIVE, on unless {@code edrak.delivery.live-rechecks} is false (C-17). */
+    private boolean liveRechecks = true;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setLiveRechecksOn(@org.springframework.beans.factory.annotation.Value(
+            "${edrak.delivery.live-rechecks:true}") boolean liveRechecks) {
+        this.liveRechecks = liveRechecks;
+    }
+
+    /** The readiness checks LIVE reads again (C-14): what it is made of, and how value changes hands in it. */
+    static final List<String> LIVE_RECHECKS = List.of("facets", "transaction-pattern");
+
+    private org.springframework.beans.factory.ObjectProvider<ExperienceJourneyService> journeys;
+    private org.springframework.beans.factory.ObjectProvider<com.isc.edrak.capabilitygap.CapabilityGuarantee> guarantee;
+    private org.springframework.beans.factory.ObjectProvider<com.isc.edrak.assembly.AssemblyRepository> assemblies;
+    private org.springframework.beans.factory.ObjectProvider<com.isc.edrak.assembly.AssemblyVersionRepository>
+            assemblyVersions;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setLiveRechecks(org.springframework.beans.factory.ObjectProvider<ExperienceJourneyService> journeys,
+                         org.springframework.beans.factory.ObjectProvider<com.isc.edrak.capabilitygap.CapabilityGuarantee>
+                                 guarantee,
+                         org.springframework.beans.factory.ObjectProvider<com.isc.edrak.assembly.AssemblyRepository>
+                                 assemblies,
+                         org.springframework.beans.factory.ObjectProvider<com.isc.edrak.assembly.AssemblyVersionRepository>
+                                 assemblyVersions) {
+        this.journeys = journeys;
+        this.guarantee = guarantee;
+        this.assemblies = assemblies;
+        this.assemblyVersions = assemblyVersions;
+    }
+
+    /**
+     * C-14: what no longer stands of the build's experience, read now, one line per failure; empty when it all
+     * stands. The hand-off required all of it; LIVE asks again, because between the two a version can be confirmed
+     * over the one handed over, a pattern or a facet's evidence can stop standing, and a capability can be retired.
+     * Anything that cannot be read is a failure: LIVE is never granted on what was not verified.
+     */
+    List<String> notStandingNow(BuildRequestStore.Row row, CallerIdentity caller) {
+        var out = new ArrayList<String>();
+        var e = experiences.require(row.experiencePublicId());
+        var confirmed = versions.findByExperienceIdOrderByVersionAsc(e.getId()).stream()
+                .filter(v -> v.getState() == LifecycleState.CONFIRMED).reduce((a, b) -> b).orElse(null);
+        if (confirmed == null || confirmed.getVersion() != row.experienceVersion()) {
+            out.add("version — v" + row.experienceVersion() + " was handed over, and " + (confirmed == null
+                    ? "no version of it is confirmed now" : "v" + confirmed.getVersion() + " is the confirmed version now"));
+        }
+        var review = journeys == null ? null : journeys.getIfAvailable();
+        var readiness = review == null ? null : review.journey(row.experiencePublicId(), caller).readiness();
+        if (readiness == null || readiness.approval() == null) {
+            out.add("readiness — the journey review could not be read, so its facets and pattern are not verified");
+        } else {
+            for (var key : LIVE_RECHECKS) {
+                var check = readiness.approval().checks().stream().filter(c -> key.equals(c.key())).findFirst();
+                if (check.isEmpty()) {
+                    out.add(key + " — not read by the journey review");
+                } else if (!check.get().ok()) {
+                    out.add(key + " — " + check.get().detail());
+                }
+            }
+        }
+        out.addAll(capabilitiesNotStanding(row, e.getId()));
+        return out;
+    }
+
+    /** Every step of the assembly handed over, through the guarantee the readiness reads (ADR-086), as it is now. */
+    private List<String> capabilitiesNotStanding(BuildRequestStore.Row row, java.util.UUID experienceId) {
+        var check = guarantee == null ? null : guarantee.getIfAvailable();
+        if (check == null) {
+            return List.of("capabilities — the capability guarantee is not available, so no step is verified");
+        }
+        if (row.assemblyPublicId() == null || row.assemblyVersion() == null) {
+            return List.of("capabilities — it was handed over without an assembly, so no step can be verified");
+        }
+        var assembly = assemblies == null || assemblyVersions == null ? null
+                : assemblies.getObject().findByPublicId(row.assemblyPublicId())
+                .flatMap(a -> assemblyVersions.getObject().findByAssemblyIdAndVersion(a.getId(), row.assemblyVersion()))
+                .orElse(null);
+        if (assembly == null) {
+            return List.of("capabilities — " + row.assemblyPublicId() + " v" + row.assemblyVersion()
+                    + " cannot be read");
+        }
+        var steps = new ArrayList<>(assembly.getNodes());
+        steps.sort(java.util.Comparator.comparingInt(com.isc.edrak.assembly.AssemblyNode::getOrdinal));
+        var inputs = steps.stream().map(n -> new com.isc.edrak.capabilitygap.CapabilityGuarantee.StepInput(
+                n.getNodeKey(), n.getNodeKey(), n.getCapabilityRef(), n.isCapabilityGap())).toList();
+        var verdict = check.check(experienceId, inputs);
+        return verdict.ok() ? List.of() : List.of("capabilities — " + verdict.detail());
     }
 
     /** ADR-086: the experience's capability gaps. Optional, so delivery stands without them. */

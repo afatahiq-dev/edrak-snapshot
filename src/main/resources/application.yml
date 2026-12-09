@@ -1132,6 +1132,13 @@ edrak:
   # GET /api/v1/handovers/overrides?from=&to= (monthly report).
   handover:
     gate-mode: ${EDRAK_HANDOVER_GATE_MODE:WATCH}
+  # C-14 (owner, 9 December 2026: "yes, build the fix"): a build goes LIVE only
+  # while its experience still stands as it was handed over: the version still
+  # the confirmed one, every facet covered, a confirmed transaction pattern, and
+  # every step on a capability not retired or an owned gap. false returns LIVE to
+  # the gap check alone, as before C-14.
+  delivery:
+    live-rechecks: ${EDRAK_DELIVERY_LIVE_RECHECKS:true}
   # ADR-095 Phase 2, the shadow: who the authority map, version 2 (V144), would
   # name for each decision, recorded next to who decided. Shadow only: nothing
   # that allows or refuses a decision reads it. On by default, and still silent

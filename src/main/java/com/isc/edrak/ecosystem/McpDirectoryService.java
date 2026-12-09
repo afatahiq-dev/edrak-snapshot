@@ -50,9 +50,14 @@ import java.util.UUID;
  * tool. Nothing here is cognition and nothing here is EdrakQi acting: the
  * caller is the person at the console, under their own scope, audited.
  *
- * <p>A credential for a foreign MCP is never stored. EdrakQi has no standing
- * need to call these servers — it demands, and they connect to it — so a
- * test carries a bearer the person supplies for that call, and forgets it.
+ * <p>A token typed for one test is used for that call and forgotten. A
+ * standing credential is kept only when a person sets one so the conversation
+ * may consult the server (owner's rule, 16 September 2026; V030), sealed at
+ * rest by {@link McpCredentialVault} under a key that lives only in the
+ * environment, or replaced by the server signing in as an OAuth client
+ * (ADR-105; V178). A test signs in by the endpoint's mode: as EdrakQi's own
+ * agent identity, with a fresh OAuth client token, else with the token typed,
+ * else with the kept credential.
  */
 @Service
 public class McpDirectoryService {

@@ -387,9 +387,21 @@ public class KernelRequests {
     // answering
     // =================================================================================================================
 
+    /** C-15: whether the stage is on. Off, it neither asks, delivers, lapses nor takes an answer. */
+    private boolean enabled;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setEnabled(@Value("${edrak.kernel-requests.enabled:false}") boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    /** Refused when an answer names a request while the stage is switched off. */
+    public static final String OFF = "KERNEL_REQUESTS_OFF";
+
     /**
      * Answers a request: the request is checked and locked, the proposal is made in the session it was delivered
-     * to, and the request is ANSWERED with the person's words. All or nothing.
+     * to, and the request is ANSWERED with the person's words. All or nothing. Refused while the stage is switched
+     * off (C-15): a request left open from when it was on stays as it is, and nothing is proposed.
      *
      * @param ref     the KRQ- reference the agent named
      * @param kinds   what the calling tool can answer ({@code KNOWLEDGE}/{@code OUTCOME}, {@code PERSONA}, ...)
@@ -400,6 +412,11 @@ public class KernelRequests {
                         List<PainRevelations.Quote> evidence, CallerIdentity caller, Supplier<T> propose,
                         java.util.function.Function<T, Made> made) {
         var key = ref == null ? "" : ref.strip().toUpperCase(Locale.ROOT);
+        if (!enabled) {
+            throw new RefusedException(OFF, 409, key + " cannot be answered: kernel requests are switched off, so "
+                    + "EdrakQi neither asks nor takes answers.", "Propose it without answersRequest; it is matched "
+                    + "as any proposal is.", "answersRequest");
+        }
         var rows = jdbc.query("""
                 select id, state, agent_id, session_public_id, lapses_at, needed, area_code
                 from kernel_request where public_id = ? for update""", (rs, i) -> new Object[]{

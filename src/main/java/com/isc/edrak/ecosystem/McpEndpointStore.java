@@ -13,6 +13,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * The MCP servers on the console's MCPs page, one {@code mcp_endpoint} row each: what a person registered, what the
+ * last test discovered, the tools the conversation may consult (owner's rule, 16 September 2026; V030), the sealed
+ * standing credential ({@link McpCredentialVault}) and, since ADR-105, the OAuth client it signs in as (V178). Rows
+ * only: who may change one, and what a test sends, is {@link McpDirectoryService}'s.
+ */
 @Component
 public class McpEndpointStore {
 

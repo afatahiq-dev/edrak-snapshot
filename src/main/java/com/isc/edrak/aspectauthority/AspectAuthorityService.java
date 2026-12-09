@@ -54,6 +54,11 @@ public class AspectAuthorityService {
     public static final String ACTION_CONFIRM = "ASPECT_CONFIRMED";
     public static final String ACTION_REJECT = "ASPECT_REJECTED";
 
+    /** Why no aspect is decided by its authority while ADR-068 is in dry run (C-15). */
+    public static final String DRY_RUN_REFUSAL = "ADR-068 is in dry run: the gate records what it would do and "
+            + "nothing else changes, so an aspect is confirmed by a person through the ordinary confirmation, as "
+            + "before. Capabilities and fallback functions decide aspects once the dry run is switched off.";
+
     /** The structural facet a capability may still answer for: what the experience is made of. */
     static final String CAPABILITIES_FACET = "capabilities";
 
@@ -149,6 +154,11 @@ public class AspectAuthorityService {
         if (!properties.on()) {
             return Decision.refuse("ADR-068 is not enabled: an aspect is confirmed by a person through the "
                     + "ordinary confirmation, as before.");
+        }
+        // C-15 (ADR-068 rollout step 2): in dry run the gate records what it would do, and nothing else changes —
+        // people keep acting as today. No capability and no fallback function gains an approval until it is off.
+        if (properties.dryRun()) {
+            return Decision.refuse(DRY_RUN_REFUSAL);
         }
         if (caller == null) {
             return Decision.refuse("An aspect is decided by an authenticated caller.");
@@ -323,11 +333,11 @@ public class AspectAuthorityService {
 
     /**
      * Every PROPOSED version among {@code proposed} that is filed against one mapped facet of an experience, and who
-     * owes the decision. Computed on read; empty while the switch is off.
+     * owes the decision. Computed on read; empty while the switch is off or in dry run (C-15).
      */
     @Transactional(readOnly = true)
     public List<Awaiting> awaiting(Collection<KnowledgeVersion> proposed) {
-        if (!properties.on() || proposed.isEmpty()) {
+        if (!properties.on() || properties.dryRun() || proposed.isEmpty()) {
             return List.of();
         }
         var map = map();

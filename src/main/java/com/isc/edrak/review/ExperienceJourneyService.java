@@ -41,6 +41,13 @@ import java.util.Map;
  * what, and what is still missing. The measure of EdrakQi is exactly this
  * journey; this service reads it from governed state and computes nothing
  * that is not already there (the critic is deterministic).
+ *
+ * <p>Its readiness is ECD-001's two gates, business approval and EdrakQi's
+ * feasibility. What feasibility asks of each step is ADR-086 (ISC
+ * capabilities and owned gaps; amendment 1: what a readiness rests on); the
+ * transaction pattern and its flows are ADR-087; a contradicted facet is not
+ * covered (ADR-093 amendment 2). Both hand-offs require it
+ * ({@link BuildHandoverService}), and LIVE reads it again (C-14).
  */
 @Service
 public class ExperienceJourneyService {
@@ -1113,21 +1120,11 @@ public class ExperienceJourneyService {
                             true, promisedLine(promised), true));
                 }
             } else {
-                var unknownCaps = new ArrayList<String>();
-                for (var in : inputs) {
-                    var cap = in.capabilityRef();
-                    // Audit C-12 (ADR-103 K): held only when a person of ISC confirmed it and it is not retired; a row
-                    // only proposed, announced or retired is not "held by ISC".
-                    var registered = cap != null && held(cap);
-                    if (cap == null) {
-                        unknownCaps.add(in.label() + " (no capability named)");
-                    } else if (!registered) {
-                        gaps.add(ref(cap) + " — " + in.label());
-                        if (!in.declaredGap()) unknownCaps.add(ref(cap) + " (not confirmed in ISC's register, not declared a gap)");
-                    }
-                }
-                feasibility.add(new Check("capabilities", "Every step names a capability ISC confirmed, or a declared gap", unknownCaps.isEmpty(),
-                        unknownCaps.isEmpty() ? (gaps.isEmpty() ? "all held by ISC" : gaps.size() + " declared gap(s) to build") : String.join("; ", unknownCaps)));
+                // C-14: without the guarantee nothing is verified, and an unverified step is never a pass. (The
+                // weaker list that stood here let a declared gap through with nobody owning it.)
+                feasibility.add(new Check("capabilities", "Every step rests on a confirmed ISC capability or builder "
+                        + "block, or on a gap a person of ISC owns", false,
+                        "the capability guarantee is not available, so no step is verified"));
             }
             var cost = steps.stream().mapToInt(n -> n.getInteractionCost() == null ? 0 : n.getInteractionCost()).sum();
             var budget = v.getInteractionBudget();

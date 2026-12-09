@@ -22,7 +22,9 @@ import java.util.Optional;
  * and the produced objects are ours and use the application's mapper.
  * What is <em>not</em> stored: the agent's credential and its MCP connection.
  * Those are minted again for the person who resumes, because a key that
- * outlives the process is a key nobody is watching.
+ * outlives the process is a key nobody is watching. Who may read another
+ * person's conversation, and the record each reading leaves: ADR-049
+ * amendment 1 (and C-11).
  */
 @Component
 public class ConsoleChatStore {

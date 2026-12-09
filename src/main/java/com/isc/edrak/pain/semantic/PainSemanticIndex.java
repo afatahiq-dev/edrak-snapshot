@@ -73,6 +73,13 @@ public class PainSemanticIndex {
         this.models = models;
         this.ceiling = ceiling;
         this.clock = clock;
+        // Ruling M(c), C-13: the pain index never shares the collection recall reads, by whatever name it is
+        // configured (PainSemanticProperties refuses only the default name).
+        if (properties.collection().equals(qdrant.collectionName())) {
+            throw new IllegalStateException("edrak.pain.semantic-intake.collection (" + properties.collection()
+                    + ") is the memory collection recall reads (edrak.semantic.collection-name): the pain index "
+                    + "never shares it (ruling M(c)).");
+        }
         var client = qdrant.enabled() ? clients.getIfAvailable() : null;
         this.index = client == null ? null : new QdrantSemanticIndex(client, new QdrantProperties(qdrant.enabled(),
                 qdrant.host(), qdrant.port(), qdrant.useTls(), qdrant.apiKey(), properties.collection(),

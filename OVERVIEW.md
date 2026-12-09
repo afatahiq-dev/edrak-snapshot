@@ -66,9 +66,9 @@ The lifecycle the code implements, end to end:
 6. **Criticised.** The Experience Critic checks the design against the ISC Experience Constitution (EOC-001) and reports each violation with its evidence.
 7. **Negotiated.** The experience is negotiated with the agent (`negotiation_*`).
 8. **Gated and handed over.** A readiness gate checks the design: every facet, a confirmed transaction pattern, every capability ISC-confirmed, and every gap owned. When it passes, the design goes to Labeeb as a build request (`build_request`, builder callbacks).
-9. **Delivered and learned.** Build outcomes, episodes and outcome measurements flow back. Learnings are proposed from evidence and never promote themselves.
+9. **Delivered and learned.** Build outcomes, episodes and outcome measurements flow back. A build goes LIVE only when a person accepts it, every gap ISC closes is resolved, and the experience still stands as it was handed over: the same confirmed version, every facet covered, a confirmed transaction pattern, every step on a capability not retired (`BuildDeliveryService`; switch `edrak.delivery.live-rechecks`). Learnings are proposed from evidence and never promote themselves.
 
-Many stages have **switches** and run first in **dry-run or shadow mode**: they record what they would have done without changing anything, until the owner switches them on.
+Many stages have **switches** and run first in **dry-run or shadow mode**: they record what they would have done without changing anything, until the owner switches them on. In dry run nothing acts on their behalf either: while the capability authority (ADR-068) is in dry run, no capability or fallback function decides an aspect; a stage switched off takes no answer (kernel requests refuse `KERNEL_REQUESTS_OFF`).
 
 ## 6. Governance: what keeps it honest
 
@@ -104,7 +104,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
   - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.
 - **Hybrid recall** (`recall/`) interprets the intent, combines semantic, lexical and graph retrieval, ranks the results, detects conflicts, and answers in a fixed contract. It applies relevance floors calibrated per embedding profile, and it never returns something below the floor just to have an answer. The floor holds for every result returned, not only the best one (C-12): a nearer-ranked result that does not bear on the question is left out rather than offered to fill the answer, the answer says so, and the audit records each returned result's support and how many were left out (`AnswerabilityMeasure.bears`, switch `edrak.recall.floor-each-result`).
 - **The perception is frozen.** The embedding profile and recall behaviour are versioned and measured (`geometry/`, `recallvalue/`, `semantic/`), so they don't drift silently.
-- **A separate pain index** (`pain/semantic/`) matches pains said again in other words, in its own Qdrant collection, kept out of recall. It currently runs in shadow: it records what it would have matched without changing intake.
+- **A separate pain index** (`pain/semantic/`) matches pains said again in other words, in its own Qdrant collection, kept out of recall (it refuses at start-up to share the memory collection, under any configured name). It currently runs in shadow: it records what it would have matched without changing intake.
 
 ## 8. Interfaces
 
@@ -140,8 +140,8 @@ Everything is under `src/main/java/com/isc/edrak/`: 72 packages and 1,290 Java s
 
 - **Stack:** Java 21, Spring Boot 4, Spring AI 2 (MCP server, model clients), PostgreSQL with Flyway, Qdrant, Neo4j, an S3-compatible store and Keycloak, built with Maven (`./mvnw`).
 - **Decisions are written down.** About 140 Architecture Decision Records drive the code, and class comments cite them ("ADR-046 amendment 4", "the owner, 4 December 2026: …"). They are not in this snapshot. The comments carry the reasoning.
-- **Migrations are append-only and numbered.** A change to the schema is always a new migration, numbered above the highest one applied in production. `outOfOrder` is off except in the `local` profile, so a migration numbered below the highest applied one fails startup validation ("Detected resolved migration not applied") and the service does not start; it is never skipped silently. Gaps in the numbering are harmless.
-- **Switches off by default; shadow first.** New behaviour arrives behind a property (`edrak.*`, environment `EDRAK_*`). It often runs in dry-run or shadow first and goes live only on an owner ruling.
+- **Migrations are append-only and numbered.** A change to the schema is always a new migration, numbered above the highest one applied in production. `outOfOrder` is off except in the `local` profile, so a migration numbered below the highest applied one fails startup validation ("Detected resolved migration not applied") and the service does not start; it is never skipped silently. The deploy script refuses such a migration before it restarts anything. Gaps in the numbering are harmless.
+- **Switches off by default; shadow first.** New behaviour arrives behind a property (`edrak.*`, environment `EDRAK_*`). It often runs in dry-run or shadow first and goes live only on an owner ruling. A switch that defaults on is named, with the decision that approved it, in a test the build runs.
 - **Bilingual.** Pains arrive in Arabic (often Iraqi dialect) and English. Matching, titles and prompts respect the person's language.
 - **Tests:** about 3,000 tests in the full repository (not in this snapshot), mostly integration tests against real PostgreSQL, Qdrant and Neo4j containers, with scripted stand-ins for the models.
 - **Writing style in the code:** comments and messages use plain, declarative sentences and say who decided and why. Refusals carry a code and a sentence that tells the caller what to do.

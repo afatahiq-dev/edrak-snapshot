@@ -11,6 +11,8 @@ import java.util.List;
  *
  * <p>Deterministic, like every Phase 1 rule; the evaluator is the only
  * non-deterministic element and it stands on the far side of this gate.
+ * Designed in docs/specification/agent-relationship-protocol/
+ * wp3-semantic-evaluator-design.md ("Shape").
  */
 public final class MaterialityGate {
 

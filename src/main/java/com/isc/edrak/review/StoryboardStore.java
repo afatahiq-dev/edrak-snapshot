@@ -14,6 +14,8 @@ import java.util.Optional;
  * How an assembly is shown: per step, who acts, in which chapter, the action
  * in one sentence - kept beside the EAL, never inside it. The EAL stays the
  * validated, canonical document; the storyboard is what a person sees.
+ * Written by every surface that proposes a journey as steps (ADR-083), and
+ * cited with the hand-off so a design can be replayed (ADR-089 amendment 1).
  */
 @Component
 public class StoryboardStore {

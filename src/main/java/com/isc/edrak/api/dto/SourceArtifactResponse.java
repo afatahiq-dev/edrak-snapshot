@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+/** A registered source document as the API returns it ({@link RegisterSourceRequest}). */
 public record SourceArtifactResponse(
         UUID id,
         String publicId,

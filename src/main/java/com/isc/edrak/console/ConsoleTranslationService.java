@@ -23,7 +23,8 @@ import java.util.Map;
  * Arabic, every word — for what was said before the switch too. Text the
  * console would show in another language is translated to Iraqi Arabic by
  * the conversation's model, once, and kept by its hash. A rendering of the
- * record, never the record: the transcript stays as it was spoken.
+ * record, never the record: the transcript stays as it was spoken. Which
+ * model renders it, and why that is not EdrakQi's choice: ADR-047.
  */
 @Service
 public class ConsoleTranslationService {
