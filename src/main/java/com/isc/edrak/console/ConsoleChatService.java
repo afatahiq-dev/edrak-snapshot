@@ -2449,6 +2449,9 @@ public class ConsoleChatService {
             case "edrak.record_decision" -> "DECISION";
             case "edrak.propose_learning" -> "LEARNING";
             case "edrak.record_episode" -> "EPISODE";
+            // An audience the chat proposed is followed like the rest: its confirmation is what lets the
+            // experience naming it be recorded (10 December 2026).
+            case "edrak.propose_persona" -> "PERSONA";
             default -> null;
         };
         if (kind == null) {
@@ -3161,7 +3164,9 @@ public class ConsoleChatService {
                 "description", "Two to four things the person can do next, in the order you recommend them.",
                 "items", Map.of("type", "object", "properties", Map.of(
                         "label", Map.of("type", "string", "description", "The button, as an action in the person's words, at most eight words."),
-                        "say", Map.of("type", "string", "description", "What the person is taken to have said when they press it - a full sentence you will act on."),
+                        "say", Map.of("type", "string", "description", "What the person is taken to have said when they press it - a full sentence you will act on. "
+                                + "A part only the person can supply goes in square brackets, e.g. [name the country]: that choice is put in their box "
+                                + "to complete, not sent, so you receive their words, never the brackets."),
                         "why", Map.of("type", "string", "description", "One short clause: what it leads to."),
                         "primary", Map.of("type", "boolean", "description", "True for the one you recommend most.")),
                         "required", List.of("label", "say")))));

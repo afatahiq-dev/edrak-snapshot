@@ -78,7 +78,7 @@ public class ConsoleChatSession {
      * A governed object this conversation wrote, so the person can be shown
      * what happens next without reading ids out of tool results.
      *
-     * @param kind      KNOWLEDGE, EXPERIENCE, DECISION, LEARNING or EPISODE
+     * @param kind      KNOWLEDGE, EXPERIENCE, DECISION, LEARNING, EPISODE or PERSONA (and the console's own kinds)
      * @param domains   the domains it was filed under — they decide who confirms
      */
     public record Produced(String kind, String publicId, Long version, String state,

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Composes what a model is given for one turn (ADR-048).
@@ -65,6 +66,14 @@ public class TurnContextService {
         this.domains = domains;
         this.attention = attention;
         this.journeys = journeys;
+    }
+
+    /** How what this conversation produced stands now (10 December 2026); absent, it is told as it was produced. */
+    private ObjectProvider<ProducedStanding> standing;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setStanding(ObjectProvider<ProducedStanding> standing) {
+        this.standing = standing;
     }
 
     public TurnContext compose(ConsoleChatSession session, CallerIdentity caller) {
@@ -323,16 +332,41 @@ public class TurnContextService {
         }
     }
 
-    /** What this conversation has already put on the record, so the model does not offer it twice. */
+    /**
+     * What this conversation has already put on the record, so the model does not offer it twice, each with the
+     * state it has now. A state that moved since it was produced says so in words: the earlier tool result is still
+     * in the history, and the model has to be told which one is true (chat-a25e847b25-1, 10 December 2026: two
+     * audiences confirmed on the Personas page were told to the owner as still unconfirmed).
+     */
     private List<String> produced(ConsoleChatSession session) {
         if (session == null) {
             return List.of();
         }
-        var out = new ArrayList<String>();
-        for (var p : session.produced()) {
-            out.add(p.kind().toLowerCase() + " " + (p.publicId() == null ? "(not recorded)" : p.publicId())
-                    + (p.state() == null ? "" : " (" + p.state().toLowerCase() + ")"));
+        var all = session.produced();
+        var recent = all.size() > 6 ? all.subList(all.size() - 6, all.size()) : all;
+        Map<String, String> now = Map.of();
+        var reader = standing == null ? null : standing.getIfAvailable();
+        if (reader != null) {
+            try {
+                now = reader.now(recent);
+            } catch (RuntimeException unreadable) {
+                log.debug("Turn context: what this conversation produced could not be re-read: {}", unreadable.getMessage());
+            }
         }
-        return out.size() > 6 ? out.subList(out.size() - 6, out.size()) : out;
+        var out = new ArrayList<String>();
+        for (var p : recent) {
+            var line = p.kind().toLowerCase() + " " + (p.publicId() == null ? "(not recorded)" : p.publicId());
+            var current = p.publicId() == null ? null : now.get(p.publicId());
+            if (current != null && p.state() != null && !current.equalsIgnoreCase(p.state())) {
+                line += " (now " + current.toLowerCase() + "; it was " + p.state().toLowerCase()
+                        + " when this conversation produced it, and an earlier tool result saying so is out of date)";
+            } else if (current != null) {
+                line += " (" + current.toLowerCase() + ", as the record stands now)";
+            } else if (p.state() != null) {
+                line += " (" + p.state().toLowerCase() + ")";
+            }
+            out.add(line);
+        }
+        return out;
     }
 }

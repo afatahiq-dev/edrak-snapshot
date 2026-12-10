@@ -121,7 +121,8 @@ public record TurnContext(List<String> areas, Awaiting awaiting, List<Experience
             }
         }
         if (!saidInThisConversation.isEmpty()) {
-            out.append("Already produced in this conversation: ").append(String.join("; ", saidInThisConversation)).append("\n");
+            out.append("Already produced in this conversation, each as the record stands now (this supersedes any earlier tool result): ")
+               .append(String.join("; ", saidInThisConversation)).append("\n");
         }
         out.append(RECORD_CLOSE).append("\n");
         out.append("Say the next true thing from this; ask for what is missing rather than inventing it.");
