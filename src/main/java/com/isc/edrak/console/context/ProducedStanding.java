@@ -1,9 +1,11 @@
 package com.isc.edrak.console.context;
 
+import com.isc.edrak.common.Classification;
 import com.isc.edrak.console.ConsoleChatSession;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,5 +71,46 @@ public class ProducedStanding {
             }
         }
         return out;
+    }
+
+    /** An audience as the record holds it: the confirmed version when there is one, else the latest. */
+    public record Audience(String publicId, String code, String state, Classification classification) {
+    }
+
+    private static final String AUDIENCES = "select p.public_id, p.code, v.state, v.classification from persona p"
+            + " join lateral (select state, classification from persona_version where persona_id = p.id"
+            + " order by (state = 'CONFIRMED') desc, version desc limit 1) v on true"
+            + " where p.public_id = any(?) or p.code = any(?)";
+
+    /**
+     * The audiences a conversation named ({@code PSN-} references or codes) as they stand now. A name the record
+     * holds no audience for is absent from the answer; a read that fails answers nothing.
+     */
+    public List<Audience> audiences(List<String> named) {
+        if (named == null || named.isEmpty()) {
+            return List.of();
+        }
+        var refs = named.stream().filter(n -> n.startsWith("PSN-")).toArray(String[]::new);
+        var codes = named.stream().filter(n -> !n.startsWith("PSN-")).toArray(String[]::new);
+        try {
+            return new ArrayList<>(jdbc.query(con -> {
+                var ps = con.prepareStatement(AUDIENCES);
+                ps.setArray(1, con.createArrayOf("text", refs));
+                ps.setArray(2, con.createArrayOf("text", codes));
+                return ps;
+            }, (rs, i) -> new Audience(rs.getString(1), rs.getString(2), rs.getString(3),
+                    classification(rs.getString(4)))));
+        } catch (RuntimeException unreadable) {
+            return List.of();
+        }
+    }
+
+    /** Unknown or missing is held as the most sensitive, so it is never shown to a reader it might not be for. */
+    private static Classification classification(String value) {
+        try {
+            return value == null ? Classification.RESTRICTED : Classification.valueOf(value);
+        } catch (IllegalArgumentException unknown) {
+            return Classification.RESTRICTED;
+        }
     }
 }

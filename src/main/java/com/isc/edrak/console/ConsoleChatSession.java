@@ -452,6 +452,11 @@ public class ConsoleChatSession {
         return archive;
     }
 
+    /** The audiences this conversation has named, by reference or code, the most recent last ({@link AudiencesNamed}). */
+    public List<String> audiencesNamed() {
+        return AudiencesNamed.in(archive, history);
+    }
+
     void produced(Produced object) {
         produced.add(object);
     }

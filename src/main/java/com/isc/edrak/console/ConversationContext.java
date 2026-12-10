@@ -69,6 +69,13 @@ public final class ConversationContext {
         return latin / 4 + (dense * 2) / 3;
     }
 
+    /**
+     * The note a trimmed result ends with. Every finished turn compacts the whole history, so a result already
+     * trimmed (6,000 characters plus this note) was cut again on the next turn, and its note then counted only the
+     * note it cut: "78 more characters" for an audience list that had lost most of its length (10 December 2026).
+     */
+    static final String TRIMMED = "\n… [trimmed after the turn: ";
+
     /** Rules 1 and 2, applied in place to a history whose current turn has finished. */
     static void compactFinishedTurn(List<MessageParam> history, int toolResultMaxChars) {
         for (var i = 0; i < history.size(); i++) {
@@ -87,10 +94,11 @@ public final class ConversationContext {
                 var result = b.toolResult().orElse(null);
                 if (result != null) {
                     var text = result.content().flatMap(c -> c.string()).orElse(null);
-                    if (text != null && text.length() > toolResultMaxChars) {
+                    // Trimmed once is trimmed for good: cut again, the note would count only the note it cut.
+                    if (text != null && text.length() > toolResultMaxChars && !text.contains(TRIMMED)) {
                         out.add(ContentBlockParam.ofToolResult(result.toBuilder()
                                 .content(ToolResultBlockParam.Content.ofString(text.substring(0, toolResultMaxChars)
-                                        + "\n… [trimmed after the turn: " + (text.length() - toolResultMaxChars)
+                                        + TRIMMED + (text.length() - toolResultMaxChars)
                                         + " more characters; ask again if you need them]"))
                                 .build()));
                         changed = true;

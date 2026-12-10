@@ -101,7 +101,7 @@ public class TurnContextService {
             experiences = get(experiencesRead, List.of());
             inHand = get(inHandRead, (TurnContext.InHand) null);
         }
-        var composed = new TurnContext(areas, awaiting, experiences, inHand, produced(session));
+        var composed = new TurnContext(areas, awaiting, experiences, inHand, produced(session), audiences(session, caller));
         var total = (System.nanoTime() - started) / 1_000_000;
         // This runs on every turn, before the model is asked anything, and the
         // person waits through all of it. It was built to cost tens of
@@ -368,5 +368,55 @@ public class TurnContextService {
             out.add(line);
         }
         return out;
+    }
+
+    /**
+     * The audiences this conversation named, each as the record stands now (chat-a25e847b25-1, 10 December 2026:
+     * two audiences it had proposed before it noted proposals of audiences, confirmed on the Personas page, were
+     * still told to the owner as unconfirmed). Those already told among what it produced are not told twice; one
+     * classified above this reader's clearance is not told at all; a code the record holds no audience for is told
+     * as such, so the model stops writing it.
+     */
+    private List<String> audiences(ConsoleChatSession session, CallerIdentity caller) {
+        if (session == null) {
+            return List.of();
+        }
+        var reader = standing == null ? null : standing.getIfAvailable();
+        if (reader == null) {
+            return List.of();
+        }
+        try {
+            var named = session.audiencesNamed();
+            if (named == null || named.isEmpty()) {
+                return List.of();
+            }
+            var producedIds = new java.util.HashSet<String>();
+            session.produced().forEach(p -> producedIds.add(p.publicId()));
+            var found = reader.audiences(named);
+            var out = new ArrayList<String>();
+            for (var name : named) {
+                var audience = found.stream()
+                        .filter(a -> name.equals(a.publicId()) || name.equals(a.code())).findFirst().orElse(null);
+                if (audience == null) {
+                    if (!name.startsWith("PSN-")) {
+                        out.add(quoted(name) + " (no audience on the record has this code)");
+                    }
+                    continue;
+                }
+                if (producedIds.contains(audience.publicId()) || caller == null
+                        || !caller.mayRead(audience.classification())) {
+                    continue;
+                }
+                var line = audience.publicId() + " " + quoted(audience.code()) + " ("
+                        + audience.state().toLowerCase() + ")";
+                if (!out.contains(line)) {
+                    out.add(line);
+                }
+            }
+            return out;
+        } catch (RuntimeException unreadable) {
+            log.debug("Turn context: the audiences this conversation named could not be read: {}", unreadable.getMessage());
+            return List.of();
+        }
     }
 }
