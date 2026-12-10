@@ -138,18 +138,19 @@ public class ModelDirectiveComposer implements DirectiveComposer, DisposableBean
     }
 
     /** One model round, on a pool thread. Blocking by design: that is what the pool is for. */
-    Directive composeNow(DirectiveContext ctx, Consumer<String> intentDeltas) {
+    Directive composeNow(DirectiveContext asked, Consumer<String> intentDeltas) {
         var model = models.getIfAvailable();
         if (model == null || !model.configured()) {
             throw new ComposeRefusedException(ComposeRefusedException.MODEL_UNAVAILABLE, "no conversation model is configured");
         }
         // C-10: the expert's words and the map are held to the objective's ceiling; a model outside ISC is held to its
         // own. An objective above that is not composed by it: the deterministic fallback answers instead.
-        var objectiveCeiling = ctx.objective() == null ? null : ctx.objective().getClassificationCeiling();
+        var objectiveCeiling = asked.objective() == null ? null : asked.objective().getClassificationCeiling();
         if (ceiling != null && !ceiling.admits(objectiveCeiling)) {
             throw new ComposeRefusedException(ComposeRefusedException.ABOVE_CEILING, "the objective's ceiling ("
                     + objectiveCeiling + ") is above " + ceiling.outside() + ", the ceiling for a model outside ISC");
         }
+        var ctx = held(asked, ceiling);
         var eoc = constitution.getIfAvailable() == null ? null : constitution.getObject().current().orElse(null);
         var prompt = DirectivePrompt.context(ctx, eoc, json);
         var allowed = new java.util.HashSet<>(ctx.allowedMoves());
@@ -183,6 +184,53 @@ public class ModelDirectiveComposer implements DirectiveComposer, DisposableBean
         DirectiveSchema.check(directive, ctx);
         log.debug("{}: {} composed {} for {}", ctx.sessionPublicId(), model.provider(), directive.move(), ctx.inReplyTo());
         return directive;
+    }
+
+    /** What a map name a model outside ISC may not see is replaced with. */
+    static final String WITHHELD = "(withheld: marked confidential)";
+
+    /**
+     * C-10 (the owner, 10 December 2026): the names on a directed session's map carry no classification of their own.
+     * They are the expert's words, so under a model outside ISC they are judged as a person's words are, by their
+     * confidentiality marker. A recent expert turn so marked is not composed from at all: the deterministic fallback
+     * answers it. A marked name on the map, or in what a GROUND may cite, is withheld from the model, and the grounding
+     * entry with it, so the model can neither read nor cite it. Under ISC's own model nothing is withheld.
+     */
+    static DirectiveContext held(DirectiveContext ctx, com.isc.edrak.common.ModelCeiling ceiling) {
+        if (ceiling == null || ceiling.now() == null) {
+            return ctx;
+        }
+        for (var turn : ctx.recentExpertTurns()) {
+            if (!ceiling.admitsWords(turn.text())) {
+                throw new ComposeRefusedException(ComposeRefusedException.ABOVE_CEILING, "the expert's turn "
+                        + turn.turnRef() + " is marked confidential, above " + ceiling.outside()
+                        + ", the ceiling for a model outside ISC");
+            }
+        }
+        var grounding = ctx.grounding().stream()
+                .filter(g -> ceiling.admitsWords(g.get("what") == null ? null : String.valueOf(g.get("what"))))
+                .toList();
+        @SuppressWarnings("unchecked")
+        var map = ctx.map() == null ? null : (Map<String, Object>) withheld(ctx.map(), ceiling);
+        return new DirectiveContext(ctx.sessionPublicId(), ctx.objective(), ctx.eocRef(), map, ctx.verdicts(),
+                ctx.guard(), ctx.step(), ctx.component(), ctx.inReplyTo(), ctx.recentExpertTurns(), ctx.fallback(),
+                ctx.allowedMoves(), grounding, ctx.suggestions(), ctx.expertTurnsSinceSuggestion());
+    }
+
+    /** A copy of this map value with every marked string replaced; keys, refs and standings are EdrakQi's and kept. */
+    private static Object withheld(Object value, com.isc.edrak.common.ModelCeiling ceiling) {
+        if (value instanceof Map<?, ?> m) {
+            var out = new java.util.LinkedHashMap<String, Object>();
+            m.forEach((k, v) -> out.put(String.valueOf(k), withheld(v, ceiling)));
+            return out;
+        }
+        if (value instanceof java.util.Collection<?> c) {
+            return c.stream().map(v -> withheld(v, ceiling)).toList();
+        }
+        if (value instanceof String s && !ceiling.admitsWords(s)) {
+            return WITHHELD;
+        }
+        return value;
     }
 
     /** The guard's cheap checks on an intent still being written: nothing is streamed that the final check would refuse for these. */

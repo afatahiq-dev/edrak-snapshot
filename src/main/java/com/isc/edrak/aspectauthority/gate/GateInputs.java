@@ -110,7 +110,8 @@ record GateInputs(String experienceRef, long version, UUID versionId, String ver
             facetsOpen = facetsOpen == null ? List.of() : List.copyOf(facetsOpen);
             gaps = gaps == null ? List.of() : List.copyOf(gaps);
             requirements = requirements == null ? List.of() : List.copyOf(requirements);
-            classification = classification == null ? com.isc.edrak.common.Classification.INTERNAL : classification;
+            // Missing is held as CONFIDENTIAL, as the package is (C-10, the owner, 10 December 2026).
+            classification = classification == null ? com.isc.edrak.common.Classification.CONFIDENTIAL : classification;
             gapsDecided = gapsDecided == null ? List.of() : List.copyOf(gapsDecided);
         }
 
@@ -120,7 +121,8 @@ record GateInputs(String experienceRef, long version, UUID versionId, String ver
                List<String> facetsOpen, List<com.isc.edrak.alternative.DesignAlternatives.Gap> gaps,
                List<com.isc.edrak.alternative.DesignAlternatives.Requirement> requirements, String summary) {
             this(ref, name, description, basis, round, decidedRound, painRef, painVersion, painConfirmedVersion,
-                    comparedOnExperienceVersion, facetsOpen, gaps, requirements, summary, null, null, false);
+                    comparedOnExperienceVersion, facetsOpen, gaps, requirements, summary,
+                    com.isc.edrak.common.Classification.INTERNAL, null, false);
         }
     }
 

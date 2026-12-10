@@ -22,8 +22,13 @@ public interface ConstitutionalAdvisor {
                    List<String> journeySteps, List<FacetEvidence> facets, List<Principle> principles,
                    List<Vision> vision, com.isc.edrak.common.Classification classification, ChosenDesign design) {
 
+        /**
+         * A package whose classification is missing is held as CONFIDENTIAL, never assumed INTERNAL: it fails
+         * closed, so no advising model outside ISC is shown it (C-10, the owner, 10 December 2026). The column it
+         * is read from does not allow a missing value, so this only guards code that builds a package itself.
+         */
         public Package {
-            classification = classification == null ? com.isc.edrak.common.Classification.INTERNAL : classification;
+            classification = classification == null ? com.isc.edrak.common.Classification.CONFIDENTIAL : classification;
         }
 
         public Package(String experienceRef, long version, String title, String humanOutcome, String businessOutcome,

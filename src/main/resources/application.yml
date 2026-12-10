@@ -272,11 +272,14 @@ edrak:
         backfill: ${EDRAK_CONSOLE_CHAT_TITLES_BACKFILL:200}
       # F-014: the most sensitive classification the conversation's model is shown when it runs outside ISC. A
       # person cleared above it reads through the chat as one cleared to it; titles, pain placement and the Arabic
-      # pass are held to it too. ISC's own models (own-providers) carry no ceiling. Raising `outside`, or naming
-      # another provider as ISC's own, is Compliance's decision.
+      # pass are held to it too. ISC's own models (own-providers) carry no ceiling. ISC's one gateway ("unified",
+      # ADR-047) is own only while its address is on a host in own-hosts (a host, or ".domain" for any host under
+      # it); empty, the gateway is outside wherever it points (C-10, the owner, 10 December 2026). Raising
+      # `outside`, or naming another provider or host as ISC's own, is Compliance's decision.
       ceiling:
         outside: ${EDRAK_CONSOLE_CHAT_CEILING:INTERNAL}
-        own-providers: ${EDRAK_CONSOLE_CHAT_OWN_PROVIDERS:labeeb,unified}
+        own-providers: ${EDRAK_CONSOLE_CHAT_OWN_PROVIDERS:labeeb}
+        own-hosts: ${EDRAK_CONSOLE_CHAT_OWN_HOSTS:}
       openai:
         base-url: ${EDRAK_OPENAI_BASE_URL:https://api.openai.com/v1}
         api-key: ${OPENAI_API_KEY:}
@@ -692,6 +695,13 @@ edrak:
     # handle) is refused SESSION_ATTRIBUTION_REQUIRED. Never other classes.
     business-agent:
       require-attribution: ${EDRAK_SESSION_BUSINESS_AGENT_REQUIRE_ATTRIBUTION:false}
+    # Mining checklist C-11 (the owner, 10 December 2026): a person who reads a conversation across
+    # businesses (validate scope, pending ADR-049 decision 3) states why, in the X-Edrak-Read-Purpose header
+    # (URL-encoded, at most 300 characters). Without it the read is refused 428 READ_PURPOSE_REQUIRED before
+    # anything is read; with it, the reason is kept on the SESSION_READ_ACROSS_PRINCIPALS row. The console asks
+    # once per tab. Default on: the owner approved it. false: such a read is recorded without a reason, as before.
+    read-purpose:
+      required: ${EDRAK_SESSION_READ_PURPOSE_REQUIRED:true}
     # ADR-067 (owner decision, 16 October 2026): idle sessions wind down.
     # ACTIVE with no conversation for idle-after -> SUSPENDED (reason "idle",
     # resumable); SUSPENDED past suspended-expiry -> the ordinary close (CLOSED
@@ -1112,7 +1122,8 @@ edrak:
       # drafted only in the scoped launch's areas.
       require-design: ${EDRAK_CAPABILITY_AUTHORITY_GATE_REQUIRE_DESIGN:false}
   # A person's hand-off to the builder, held to EdrakQi's constitutional gate
-  # (ADR-068 amendment 1, PROPOSED: the owner has not chosen the mode). The
+  # (ADR-068 amendment 1, ACCEPTED 10 December 2026: the owner chose
+  # REQUIRE_REASON, set on production; the code default stays WATCH). The
   # gate is asked on every person's hand-off whatever capability-authority
   # says above: the latest verdict must be a PASS on the very version handed
   # over (none is GATE_NOT_RUN), and the assembly must be bound to that version

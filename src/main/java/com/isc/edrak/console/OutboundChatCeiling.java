@@ -21,8 +21,13 @@ import java.util.stream.Collectors;
  * ({@code edrak.constitution.gate.advice-ceiling}). The console chat had none: what a person was cleared to read, the
  * model was shown, whichever provider answered. This is that ceiling, and it applies by where the model runs:
  * <ul>
- *   <li>ISC's own models ({@code own-providers}: LabeebLLM over MCP, and ISC's one gateway for language) — no
- *       ceiling. The text stays with ISC, which is why the 25 September direction makes LabeebLLM the default.</li>
+ *   <li>ISC's own models ({@code own-providers}: LabeebLLM over MCP) — no ceiling. The text stays with ISC, which is
+ *       why the 25 September direction makes LabeebLLM the default.</li>
+ *   <li>ISC's one gateway for language ({@code unified}, ADR-047) — ISC's own only while the address a person set on
+ *       the console is on a host Compliance named ({@code own-hosts}). The address is typed, not built, and may point
+ *       at a public gateway that relays to an outside vendor; so an unlisted host, or no list at all, is outside
+ *       (mining checklist C-10; the owner, 10 December 2026). Naming {@code unified} in {@code own-providers} does
+ *       not make it own: only its host does.</li>
  *   <li>Any other provider (Anthropic, an OpenAI-compatible endpoint) — {@code outside}, INTERNAL by default.</li>
  * </ul>
  *
@@ -44,14 +49,41 @@ public class OutboundChatCeiling implements com.isc.edrak.common.ModelCeiling {
     private final Classification outside;
     private final Set<String> own;
     private final ObjectProvider<ConversationModel> model;
+    private final Set<String> ownHosts;
+    private final java.util.function.Supplier<String> unifiedAddress;
 
+    /** The gateway's provider name ({@code SwitchableConversationModel}): own only by its host. */
+    static final String UNIFIED = "unified";
+
+    @org.springframework.beans.factory.annotation.Autowired
     public OutboundChatCeiling(@Value("${edrak.console.chat.ceiling.outside:INTERNAL}") Classification outside,
-                               @Value("${edrak.console.chat.ceiling.own-providers:labeeb,unified}") List<String> own,
+                               @Value("${edrak.console.chat.ceiling.own-providers:labeeb}") List<String> own,
+                               @Value("${edrak.console.chat.ceiling.own-hosts:}") List<String> ownHosts,
+                               ObjectProvider<com.isc.edrak.console.model.UnifiedEndpointStore> unified,
                                ObjectProvider<ConversationModel> model) {
+        this(outside, own, ownHosts, () -> {
+            var store = unified == null ? null : unified.getIfAvailable();
+            return store == null ? null : store.endpoint().baseUrl();
+        }, model);
+    }
+
+    /** No host is ISC's: the gateway, wherever it points, is outside. */
+    public OutboundChatCeiling(Classification outside, List<String> own, ObjectProvider<ConversationModel> model) {
+        this(outside, own, List.of(), () -> null, model);
+    }
+
+    OutboundChatCeiling(Classification outside, List<String> own, List<String> ownHosts,
+                        java.util.function.Supplier<String> unifiedAddress, ObjectProvider<ConversationModel> model) {
         this.outside = outside == null ? Classification.INTERNAL : outside;
-        this.own = own == null ? Set.of() : own.stream().filter(p -> p != null && !p.isBlank())
-                .map(p -> p.strip().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
+        this.own = normalised(own);
+        this.ownHosts = normalised(ownHosts);
+        this.unifiedAddress = unifiedAddress;
         this.model = model;
+    }
+
+    private static Set<String> normalised(List<String> values) {
+        return values == null ? Set.of() : values.stream().filter(p -> p != null && !p.isBlank())
+                .map(p -> p.strip().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
     }
 
     /** The ceiling under a provider outside ISC. */
@@ -62,7 +94,37 @@ public class OutboundChatCeiling implements com.isc.edrak.common.ModelCeiling {
 
     /** Whether this provider runs outside ISC. An unnamed provider is not known to be ISC's, so it is outside. */
     public boolean isOutside(String provider) {
-        return provider == null || provider.isBlank() || !own.contains(provider.strip().toLowerCase(Locale.ROOT));
+        if (provider == null || provider.isBlank()) {
+            return true;
+        }
+        var name = provider.strip().toLowerCase(Locale.ROOT);
+        if (UNIFIED.equals(name)) {
+            return !onAnOwnHost(unifiedAddress.get());
+        }
+        return !own.contains(name);
+    }
+
+    /**
+     * Whether this address's host is one Compliance named as ISC's: the host itself, or, for an entry that starts
+     * with a dot ({@code .isc.example}), any host under it. An address that does not parse has no host, so it is not.
+     */
+    boolean onAnOwnHost(String address) {
+        if (address == null || address.isBlank() || ownHosts.isEmpty()) {
+            return false;
+        }
+        String host;
+        try {
+            host = java.net.URI.create(address.strip()).getHost();
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        if (host == null || host.isBlank()) {
+            return false;
+        }
+        var h = host.toLowerCase(Locale.ROOT);
+        return ownHosts.stream().anyMatch(entry -> entry.startsWith(".")
+                ? h.endsWith(entry) && h.length() > entry.length()
+                : h.equals(entry));
     }
 
     /** The ceiling the conversation's model is held to now; null when ISC's own model answers, or none is configured. */

@@ -930,7 +930,7 @@ public class AgentSessionService {
 
     @Transactional
     public AgentSession suspend(String publicId, String reason, CallerIdentity caller) {
-        var session = ownOrValidator(publicId, caller, "suspending the relationship");
+        var session = ownOrValidatorToAct(publicId, caller, "suspending the relationship");
         var now = clock.instant();
         session.moveTo(SessionState.SUSPENDED, now);
         session.suspendedBecause(reason);
@@ -1357,7 +1357,7 @@ public class AgentSessionService {
      */
     @Transactional
     public Closed close(String publicId, String reason, CallerIdentity caller) {
-        return closeAs(ownOrValidator(publicId, caller, "closing the relationship"), reason, caller, Map.of());
+        return closeAs(ownOrValidatorToAct(publicId, caller, "closing the relationship"), reason, caller, Map.of());
     }
 
     private Closed closeAs(AgentSession session, String reason, CallerIdentity caller, Map<String, Object> because) {
@@ -1768,7 +1768,7 @@ public class AgentSessionService {
         // merely reading what was said in it. Sealing was the one mutation that
         // resolved the session directly, so a validator for one business could
         // fix another's evidence and the record would say only "closed".
-        var session = ownOrValidator(publicId, caller, "sealing what this conversation's evidence is");
+        var session = ownOrValidatorToAct(publicId, caller, "sealing what this conversation's evidence is");
         if (session.isDiscarded()) {
             // A validator said this was never testimony; a seal would make it a source after all.
             throw new IllegalStateException("Session " + publicId + " was discarded by " + session.getDiscardedBy()
@@ -1863,7 +1863,7 @@ public class AgentSessionService {
         if (why.isEmpty()) {
             throw new IllegalArgumentException("A discard says why: the reason is required.");
         }
-        var session = ownOrValidator(publicId, caller, "discarding what this conversation's evidence is");
+        var session = ownOrValidatorToAct(publicId, caller, "discarding what this conversation's evidence is");
         if (session.isDiscarded()) {
             throw new IllegalStateException("Session " + publicId + " was discarded already, by "
                     + session.getDiscardedBy() + ".");
@@ -1930,7 +1930,7 @@ public class AgentSessionService {
         if (why.isEmpty()) {
             throw new IllegalArgumentException("A test run is withdrawn for a reason: the reason is required.");
         }
-        var session = ownOrValidator(publicId, caller, "saying this conversation was a test run");
+        var session = ownOrValidatorToAct(publicId, caller, "saying this conversation was a test run");
         var now = clock.instant();
         var detail = new LinkedHashMap<String, Object>();
         detail.put("reason", why);
@@ -2420,6 +2420,19 @@ public class AgentSessionService {
      * what it is, and says that the principal was unknown rather than matched.
      */
     private AgentSession ownOrValidator(String publicId, CallerIdentity caller, String purpose) {
+        return standing(publicId, caller, purpose, true);
+    }
+
+    /**
+     * The same standing, for an act on the conversation rather than a read of it (suspending, closing, sealing,
+     * discarding, marking a test run). The act is recorded on its own and, across businesses, on the same row as a
+     * read; only a read asks the reader why (C-11, the owner, 10 December 2026: the decision was about reads).
+     */
+    private AgentSession ownOrValidatorToAct(String publicId, CallerIdentity caller, String purpose) {
+        return standing(publicId, caller, purpose, false);
+    }
+
+    private AgentSession standing(String publicId, CallerIdentity caller, String purpose, boolean reading) {
         var session = sessions.findByPublicId(publicId).orElseThrow(() -> new SessionNotFoundException(publicId));
         var mine = principalsOf(caller);
         var owns = caller.isAgent() && session.getAgentId().equals(caller.agentId());
@@ -2442,7 +2455,7 @@ public class AgentSessionService {
         if (standsFor(mine, session.getOwningPrincipal())) {
             forThePrincipal(session, caller, mine, purpose);
         } else {
-            acrossPrincipals(session, caller, mine, purpose);
+            acrossPrincipals(session, caller, mine, purpose, reading);
         }
         return session;
     }
@@ -2496,8 +2509,61 @@ public class AgentSessionService {
         return principal != null && mine.contains(principal);
     }
 
-    /** A read of one principal's conversation by somebody who does not act for it, written down. */
-    private void acrossPrincipals(AgentSession session, CallerIdentity caller, java.util.Set<String> mine, String purpose) {
+    /** The header a person states why they read a conversation across businesses in, URL-encoded. */
+    public static final String HEADER_READ_PURPOSE = "X-Edrak-Read-Purpose";
+    /** Refused: a read across businesses without the reader's reason. */
+    public static final String READ_PURPOSE_REQUIRED = "READ_PURPOSE_REQUIRED";
+    static final int READ_PURPOSE_MAX = 300;
+
+    private boolean readPurposeRequired = true;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setReadPurposeRequired(@org.springframework.beans.factory.annotation.Value(
+            "${edrak.session.read-purpose.required:true}") boolean required) {
+        this.readPurposeRequired = required;
+    }
+
+    /**
+     * The reason the reader stated for this request, decoded and trimmed; null when none was sent, or there is no
+     * request (a scheduled job reads nobody's conversation across businesses).
+     */
+    static String statedPurpose() {
+        var attributes = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();
+        if (!(attributes instanceof org.springframework.web.context.request.ServletRequestAttributes servlet)) {
+            return null;
+        }
+        var raw = servlet.getRequest().getHeader(HEADER_READ_PURPOSE);
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String decoded;
+        try {
+            decoded = java.net.URLDecoder.decode(raw, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+            decoded = raw;
+        }
+        decoded = decoded.strip().replaceAll("\\s+", " ");
+        if (decoded.isEmpty()) {
+            return null;
+        }
+        return decoded.length() > READ_PURPOSE_MAX ? decoded.substring(0, READ_PURPOSE_MAX) : decoded;
+    }
+
+    /**
+     * A read of one principal's conversation by somebody who does not act for it, written down. A person states why
+     * (mining checklist C-11, the owner, 10 December 2026): without a reason the read is refused before anything is
+     * read or recorded, and the reason is kept on the row beside what was read.
+     */
+    private void acrossPrincipals(AgentSession session, CallerIdentity caller, java.util.Set<String> mine, String purpose,
+                                  boolean reading) {
+        var stated = statedPurpose();
+        if (stated == null && readPurposeRequired && reading) {
+            throw new com.isc.edrak.governance.RefusedException(READ_PURPOSE_REQUIRED, 428,
+                    "Session " + session.getPublicId() + " belongs to a business you do not act for; a read across "
+                            + "businesses states why.",
+                    "Send the reason in the " + HEADER_READ_PURPOSE + " header (URL-encoded, at most "
+                            + READ_PURPOSE_MAX + " characters). The console asks for it once per tab.");
+        }
         log.info("{} read {} across principals ({}): the session belongs to {}, the reader acts for {}",
                 caller.subject(), session.getPublicId(), purpose,
                 session.getOwningPrincipal() == null ? "nobody" : session.getOwningPrincipal(),
@@ -2516,6 +2582,8 @@ public class AgentSessionService {
                         // authorization, a known purpose and an immutable record — and to
                         // stay distinct from authority to confirm anything (ruling, E2).
                         "purpose", purpose == null ? "not stated" : purpose,
+                        "statedPurpose", stated != null ? stated
+                                : reading ? "not stated (the requirement is switched off)" : "not asked: an act, not a read",
                         "standing", "validate scope, pending the enterprise authority of ADR-049",
                         "grants", "inspection only; no authority to confirm"));
     }
