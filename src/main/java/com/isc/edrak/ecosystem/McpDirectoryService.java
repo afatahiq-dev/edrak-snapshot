@@ -375,8 +375,17 @@ public class McpDirectoryService {
         return store.find(id).orElseThrow();
     }
 
-    /** What a person sets for an MCP EdrakQi signs in to as an OAuth client; a blank secret keeps the one kept. */
-    public record OAuthClient(String tokenUrl, String clientId, String clientSecret, String scope, String audience) {
+    /**
+     * What a person sets for an MCP EdrakQi signs in to as an OAuth client; a blank secret keeps the one kept. With
+     * {@code sharedClient}, the MCP signs in as that saved client instead, and only scope and audience are read: when
+     * given, they are asked for in place of the client's.
+     */
+    public record OAuthClient(String tokenUrl, String clientId, String clientSecret, String scope, String audience,
+                              UUID sharedClient) {
+
+        public OAuthClient(String tokenUrl, String clientId, String clientSecret, String scope, String audience) {
+            this(tokenUrl, clientId, clientSecret, scope, audience, null);
+        }
     }
 
     /**
@@ -388,13 +397,18 @@ public class McpDirectoryService {
         requireValidate(caller);
         var e = store.find(id).orElseThrow(() -> new McpEndpointNotFoundException(id));
         requireVault();
+        if (c.sharedClient() != null) {
+            return useShared(e, c, caller);
+        }
         var tokenUrl = oauthTokens.checkTokenUrl(c.tokenUrl());
         if (c.clientId() == null || c.clientId().isBlank()) {
             throw new IllegalArgumentException("The OAuth client id is required.");
         }
         oauthTokens.checkScope(tokenUrl, c.scope());
         var secret = c.clientSecret() == null ? "" : c.clientSecret().strip();
-        if (secret.isEmpty() && !(e.hasCredential() && e.authMode() == McpEndpoint.AuthMode.CLIENT_CREDENTIALS)) {
+        var ownSecretKept = e.hasCredential() && e.authMode() == McpEndpoint.AuthMode.CLIENT_CREDENTIALS
+                && (e.oauth() == null || !e.oauth().shared());
+        if (secret.isEmpty() && !ownSecretKept) {
             throw new IllegalArgumentException("The OAuth client secret is required.");
         }
         var sealed = secret.isEmpty() ? null : vault.seal(secret);
@@ -419,6 +433,11 @@ public class McpDirectoryService {
     /** Whether an OAuth client could be set as given: a token URL EdrakQi may send a secret to, an id, a secret. */
     public void checkOAuthClient(OAuthClient c) {
         requireVault();
+        if (c.sharedClient() != null) {
+            store.sharedClient(c.sharedClient()).orElseThrow(() -> new IllegalArgumentException(
+                    "No shared OAuth client " + c.sharedClient() + "."));
+            return;
+        }
         oauthTokens.checkTokenUrl(c.tokenUrl());
         if (c.clientId() == null || c.clientId().isBlank()) {
             throw new IllegalArgumentException("The OAuth client id is required.");
@@ -427,6 +446,143 @@ public class McpDirectoryService {
             throw new IllegalArgumentException("The OAuth client secret is required.");
         }
         oauthTokens.checkScope(c.tokenUrl(), c.scope());
+    }
+
+    // ── one OAuth client, many MCPs (owner, 11 December 2026; V192) ──
+
+    static final String SHARED_TYPE = "MCP_OAUTH_CLIENT";
+
+    /** What a person saves as a shared OAuth client; a blank secret keeps the one kept. */
+    public record SharedClientRequest(String name, String tokenUrl, String clientId, String clientSecret, String scope,
+                                      String audience) {
+    }
+
+    /** A shared client as the directory shows it: whether a secret is kept, never the secret; who uses it. */
+    public record SharedClientView(UUID id, String name, String tokenUrl, String clientId, String scope,
+                                   String audience, boolean secretKept, String secretSetAt, String createdBy,
+                                   String updatedAt, List<String> usedBy) {
+    }
+
+    public List<SharedClientView> sharedClients(CallerIdentity caller) {
+        requireRead(caller);
+        return store.sharedClients().stream().map(this::view).toList();
+    }
+
+    public SharedClientView sharedClient(UUID id, CallerIdentity caller) {
+        requireRead(caller);
+        return view(requireShared(id));
+    }
+
+    /**
+     * Saves an OAuth client once, for every MCP that signs in with the same credentials. With {@code id}, changes it:
+     * every MCP that uses it signs in with the change at its next call.
+     */
+    public SharedClientView saveSharedClient(UUID id, SharedClientRequest r, CallerIdentity caller) {
+        requireValidate(caller);
+        requireVault();
+        var name = r.name() == null ? "" : r.name().strip();
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("The shared OAuth client needs a name, for example \"Qi Microsoft "
+                    + "Entra\".");
+        }
+        if (name.length() > 160) {
+            throw new IllegalArgumentException("The shared OAuth client's name holds 160 characters at most.");
+        }
+        var tokenUrl = oauthTokens.checkTokenUrl(r.tokenUrl());
+        if (r.clientId() == null || r.clientId().isBlank()) {
+            throw new IllegalArgumentException("The OAuth client id is required.");
+        }
+        oauthTokens.checkScope(tokenUrl, r.scope());
+        var old = id == null ? null : requireShared(id);
+        store.sharedClientByName(name).filter(other -> old == null || !other.id().equals(old.id())).ifPresent(other -> {
+            throw new IllegalArgumentException("A shared OAuth client named '" + name + "' is already saved.");
+        });
+        var secret = r.clientSecret() == null ? "" : r.clientSecret().strip();
+        if (secret.isEmpty() && old == null) {
+            throw new IllegalArgumentException("The OAuth client secret is required.");
+        }
+        var now = clock.instant();
+        var saved = new McpEndpoint.SharedClient(old == null ? UUID.randomUUID() : old.id(), name, tokenUrl,
+                r.clientId().strip(), blankToNull(r.scope()), blankToNull(r.audience()),
+                secret.isEmpty() ? old.secretEnc() : vault.seal(secret), secret.isEmpty() ? old.secretSetAt() : now,
+                old == null ? caller.subject() : old.createdBy(), old == null ? now : old.createdAt(), now);
+        if (old != null) {
+            forgetTokens(old.id());
+        }
+        tx.executeWithoutResult(status -> {
+            if (old == null) {
+                store.insertShared(saved);
+            } else {
+                store.updateShared(saved);
+            }
+            var detail = new LinkedHashMap<String, Object>();
+            detail.put("name", name);
+            detail.put("tokenUrl", tokenUrl);
+            detail.put("clientId", saved.clientId());
+            detail.put("secretChanged", !secret.isEmpty());
+            audit.recordAllowed(caller, old == null ? "MCP_OAUTH_SHARED_SAVED" : "MCP_OAUTH_SHARED_CHANGED",
+                    SHARED_TYPE, saved.id(), auditRef(name), null, detail);
+        });
+        return view(store.sharedClient(saved.id()).orElseThrow());
+    }
+
+    /** Deletes a shared client no MCP signs in as; one still in use is refused, naming the MCPs. */
+    public void deleteSharedClient(UUID id, CallerIdentity caller) {
+        requireValidate(caller);
+        var c = requireShared(id);
+        var using = store.usingShared(id);
+        if (!using.isEmpty()) {
+            throw new IllegalArgumentException("The shared OAuth client '" + c.name() + "' is used by "
+                    + String.join(", ", using.stream().map(McpEndpoint::name).toList())
+                    + ": give them another client first.");
+        }
+        tx.executeWithoutResult(status -> {
+            store.deleteShared(id);
+            audit.recordAllowed(caller, "MCP_OAUTH_SHARED_DELETED", SHARED_TYPE, id, auditRef(c.name()), null,
+                    Map.of("name", c.name()));
+        });
+    }
+
+    private McpEndpoint useShared(McpEndpoint e, OAuthClient c, CallerIdentity caller) {
+        var shared = requireShared(c.sharedClient());
+        var scope = blankToNull(c.scope());
+        oauthTokens.checkScope(shared.tokenUrl(), scope == null ? shared.scope() : scope);
+        var at = clock.instant();
+        drop(e.id());
+        oauthTokens.forget(e.id());
+        tx.executeWithoutResult(status -> {
+            store.useShared(e.id(), shared.id(), scope, blankToNull(c.audience()), at);
+            var detail = new LinkedHashMap<String, Object>();
+            detail.put("sharedClient", shared.name());
+            detail.put("clientId", shared.clientId());
+            if (scope != null) {
+                detail.put("scope", scope);
+            }
+            audit.recordAllowed(caller, "MCP_OAUTH_CLIENT_SET", OBJECT_TYPE, e.id(), auditRef(e.name()), null, detail);
+        });
+        return store.find(e.id()).orElseThrow();
+    }
+
+    private McpEndpoint.SharedClient requireShared(UUID id) {
+        if (id == null) {
+            throw new IllegalArgumentException("Which shared OAuth client?");
+        }
+        return store.sharedClient(id).orElseThrow(() -> new IllegalArgumentException(
+                "No shared OAuth client " + id + "."));
+    }
+
+    /** A changed client: every MCP that signs in as it asks for a new token and opens a new connection. */
+    private void forgetTokens(UUID sharedClient) {
+        for (var e : store.usingShared(sharedClient)) {
+            drop(e.id());
+            oauthTokens.forget(e.id());
+        }
+    }
+
+    private SharedClientView view(McpEndpoint.SharedClient c) {
+        return new SharedClientView(c.id(), c.name(), c.tokenUrl(), c.clientId(), c.scope(), c.audience(),
+                c.secretEnc() != null && c.secretEnc().length > 0, c.secretSetAt().toString(), c.createdBy(),
+                c.updatedAt().toString(), store.usingShared(c.id()).stream().map(McpEndpoint::name).toList());
     }
 
     /**
@@ -460,6 +616,10 @@ public class McpDirectoryService {
         drop(id);
         oauthTokens.forget(id);
         tx.executeWithoutResult(status -> {
+            if (e.oauth() != null && e.oauth().shared()) {
+                // The shared client's secret is not this MCP's to forget: the MCP stops signing in as it.
+                store.leaveShared(id, at);
+            }
             store.keepCredential(id, null, at);
             audit.recordAllowed(caller, "MCP_CREDENTIAL_FORGOTTEN", OBJECT_TYPE, e.id(), McpDirectoryService.auditRef(e.name()), null, Map.of());
         });

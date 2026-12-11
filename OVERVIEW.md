@@ -29,6 +29,8 @@ EdrakQi is a server. It has no conversational front end of its own for the publi
 | **LabeebLLM** | ISC's own language model, used by default for EdrakQi's own conversations and drafting. Other providers (Anthropic, OpenAI-compatible) can be selected with approval. | MCP or HTTP |
 | **People** | The Knowledge Office (top authority), domain experts, validators and capability owners. They confirm, reject, merge and decide on the web console. | REST API (`/api/v1`) behind Keycloak/JWT |
 
+EdrakQi also reaches out to other MCP servers (capability servers and enterprise agents) registered on the console's Connectors page (`ecosystem/`). It signs in to one with a bearer, as its own agent identity, or as an OAuth client: it fetches its own token by the client credentials grant and holds it in memory only. Since V192 one OAuth client can be saved once and shared by several MCPs that use the same credentials (`mcp_oauth_client`), each MCP asking for its own scope where it needs one; the secret is sealed under the instance's key, never returned, and changed once for all of them.
+
 The agents propose; people (or Helix, where delegated) confirm. **An agent never signs.**
 
 ## 4. The things EdrakQi holds
@@ -99,7 +101,7 @@ Many stages have **switches** and run first in **dry-run or shadow mode**: they 
 
 ## 7. Memory and recall
 
-- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 185 files numbered V001 to V191; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
+- **PostgreSQL is canonical.** Every object, version, event and decision lives there. The schema is the Flyway migrations in `src/main/resources/db/migration` (at the time of this snapshot: 186 files numbered V001 to V192; V045, V090, V092, V093, V094 and V112 are unused numbers, which Flyway ignores).
 - **A transactional outbox** (`outbox/`) projects changes to:
   - **Qdrant**, the semantic index: embeddings of knowledge and experiences, used for similarity recall. It is a projection and can be rebuilt from PostgreSQL.
   - **Neo4j**, the cognitive graph: nodes and typed relationships of the ontology, also rebuildable.

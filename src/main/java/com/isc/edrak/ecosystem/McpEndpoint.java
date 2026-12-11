@@ -27,7 +27,27 @@ public record McpEndpoint(UUID id, String name, Kind kind, String url, Transport
      * An OAuth 2.0 client EdrakQi signs in as (client credentials grant, RFC 6749 section 4.4): where it asks for a
      * token and as whom. The client secret is not here: it is the endpoint's kept credential, sealed in the vault.
      */
-    public record OAuth(String tokenUrl, String clientId, String scope, String audience) {
+    public record OAuth(String tokenUrl, String clientId, String scope, String audience, UUID sharedClient,
+                        String sharedName) {
+
+        /** An endpoint's own client, shared with no other MCP. */
+        public OAuth(String tokenUrl, String clientId, String scope, String audience) {
+            this(tokenUrl, clientId, scope, audience, null, null);
+        }
+
+        /** Signs in as a client saved once and shared by several MCPs (V192). */
+        public boolean shared() {
+            return sharedClient != null;
+        }
+    }
+
+    /**
+     * An OAuth client saved once and used by several MCPs (owner, 11 December 2026: the same credentials reach many
+     * MCPs). Its secret is sealed in the vault, never returned.
+     */
+    public record SharedClient(UUID id, String name, String tokenUrl, String clientId, String scope, String audience,
+                               byte[] secretEnc, Instant secretSetAt, String createdBy, Instant createdAt,
+                               Instant updatedAt) {
     }
 
     public boolean hasCredential() {

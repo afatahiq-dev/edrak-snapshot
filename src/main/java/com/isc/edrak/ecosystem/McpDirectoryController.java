@@ -87,19 +87,62 @@ public class McpDirectoryController {
                     e.lastTestedAt() == null ? null : e.lastTestedAt().toString(), e.lastTestOk(), e.lastTestMessage(),
                     e.discovery(), id, e.hasCredential(), e.credentialSetAt() == null ? null : e.credentialSetAt().toString(),
                     e.consultTools(), e.oauth() == null ? null : new OAuthView(e.oauth().tokenUrl(), e.oauth().clientId(),
-                            e.oauth().scope(), e.oauth().audience(), e.hasCredential()));
+                            e.oauth().scope(), e.oauth().audience(), e.hasCredential(), e.oauth().sharedClient(),
+                            e.oauth().sharedName()));
         }
     }
 
-    /** The OAuth client EdrakQi signs in as (client credentials); the secret goes in and never comes back. */
-    public record OAuthRequest(String tokenUrl, String clientId, String clientSecret, String scope, String audience) {
+    /**
+     * The OAuth client EdrakQi signs in as (client credentials); the secret goes in and never comes back. With
+     * {@code sharedClient}, a client saved once for several MCPs: only scope and audience are read, to ask for in
+     * place of the client's.
+     */
+    public record OAuthRequest(String tokenUrl, String clientId, String clientSecret, String scope, String audience,
+                               UUID sharedClient) {
         McpDirectoryService.OAuthClient toClient() {
-            return new McpDirectoryService.OAuthClient(tokenUrl, clientId, clientSecret, scope, audience);
+            return new McpDirectoryService.OAuthClient(tokenUrl, clientId, clientSecret, scope, audience, sharedClient);
         }
     }
 
-    /** The OAuth client as the directory shows it: whether a secret is kept, never the secret. */
-    public record OAuthView(String tokenUrl, String clientId, String scope, String audience, boolean secretKept) {
+    /**
+     * The OAuth client as the directory shows it: whether a secret is kept, never the secret; the shared client it is,
+     * if it is one.
+     */
+    public record OAuthView(String tokenUrl, String clientId, String scope, String audience, boolean secretKept,
+                            UUID sharedClient, String sharedName) {
+    }
+
+    /** The OAuth clients saved once for several MCPs; secrets never shown. */
+    @GetMapping("/oauth-clients")
+    public List<McpDirectoryService.SharedClientView> sharedClients() {
+        return directory.sharedClients(callerResolver.current());
+    }
+
+    @GetMapping("/oauth-clients/{clientId}")
+    public McpDirectoryService.SharedClientView sharedClient(@PathVariable UUID clientId) {
+        return directory.sharedClient(clientId, callerResolver.current());
+    }
+
+    /** Saves an OAuth client once, to sign in to several MCPs with the same credentials. */
+    @PostMapping("/oauth-clients")
+    @ResponseStatus(HttpStatus.CREATED)
+    public McpDirectoryService.SharedClientView saveSharedClient(
+            @RequestBody McpDirectoryService.SharedClientRequest request) {
+        return directory.saveSharedClient(null, request, callerResolver.current());
+    }
+
+    /** Changes a shared client; a blank secret keeps the one kept. Every MCP using it signs in with the change. */
+    @PutMapping("/oauth-clients/{clientId}")
+    public McpDirectoryService.SharedClientView changeSharedClient(@PathVariable UUID clientId,
+            @RequestBody McpDirectoryService.SharedClientRequest request) {
+        return directory.saveSharedClient(clientId, request, callerResolver.current());
+    }
+
+    /** Deletes a shared client no MCP uses any more. */
+    @DeleteMapping("/oauth-clients/{clientId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteSharedClient(@PathVariable UUID clientId) {
+        directory.deleteSharedClient(clientId, callerResolver.current());
     }
 
     /** Sets the OAuth client EdrakQi signs in to this MCP as; it fetches its own tokens from then on. */
