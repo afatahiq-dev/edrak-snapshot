@@ -1024,9 +1024,12 @@ public class GraphProjector {
         properties.put("origin", "AGENT_REPORT");
         graph.mergeNode(new GraphNode(CanonicalObjectType.PAIN, painId, (String) row.get("answered_pain_ref"),
                 ((Number) row.get("answered_version")).longValue(), properties));
-        graph.mergeDerivedEdge(new DerivedEdge(RelationshipType.REVEALED_BY, requestId, "revealed-by",
-                CanonicalObjectType.PAIN, painId, CanonicalObjectType.EPISODE, (UUID) row.get("episode_id"),
-                java.util.Map.of("request", ref)));
+        // An ask about an experience held for having no pain (11 December 2026) has no failed run behind it.
+        if (row.get("episode_id") != null) {
+            graph.mergeDerivedEdge(new DerivedEdge(RelationshipType.REVEALED_BY, requestId, "revealed-by",
+                    CanonicalObjectType.PAIN, painId, CanonicalObjectType.EPISODE, (UUID) row.get("episode_id"),
+                    java.util.Map.of("request", ref)));
+        }
         graph.mergeDerivedEdge(new DerivedEdge(RelationshipType.FELT_IN, requestId, "felt-in",
                 CanonicalObjectType.PAIN, painId, CanonicalObjectType.EXPERIENCE, (UUID) row.get("experience_id"),
                 java.util.Map.of("request", ref)));

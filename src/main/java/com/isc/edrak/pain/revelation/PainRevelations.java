@@ -57,6 +57,8 @@ public class PainRevelations {
     public static final String INTERVENTION_TYPE = "PAIN_REVELATION_REQUEST";
     public static final int MAX_WHAT_WENT_WRONG = 2000;
     public static final int MAX_LIMIT = 200;
+    public static final String OCCASION_NO_PAIN = "NO_PAIN";
+    public static final String ACTION_SETTLED = "PAIN_REVELATION_SETTLED";
     static final int KNOWN_PAINS = 20;
 
     /** A pain already related to the experience: reaffirm it, never reveal it twice. */
@@ -80,18 +82,25 @@ public class PainRevelations {
                           @JsonProperty(required = false) Long answeredVersion,
                           @JsonProperty(required = false) String lapsedAt,
                           @JsonProperty(required = false) List<KnownPain> knownPains,
-                          @JsonProperty(required = false) List<Quote> evidence) {
+                          @JsonProperty(required = false) List<Quote> evidence,
+                          // FAILED_RUN (ADR-106), or NO_PAIN: an experience held until its pain is found (11 Dec 2026).
+                          @JsonProperty(required = false) String occasion) {
 
         Request withKnownPains(List<KnownPain> known) {
             return new Request(ref, state, experience, experienceVersion, terminalStep, failedFor, whatWentWrong,
                     episode, agentId, agentClass, sessionId, classification, requestedAt, lapsesAt, answeredAt,
-                    answeredPain, answeredVersion, lapsedAt, known, evidence);
+                    answeredPain, answeredVersion, lapsedAt, known, evidence, occasion);
         }
 
         Request withEvidence(List<Quote> quotes) {
             return new Request(ref, state, experience, experienceVersion, terminalStep, failedFor, whatWentWrong,
                     episode, agentId, agentClass, sessionId, classification, requestedAt, lapsesAt, answeredAt,
-                    answeredPain, answeredVersion, lapsedAt, knownPains, quotes);
+                    answeredPain, answeredVersion, lapsedAt, knownPains, quotes, occasion);
+        }
+
+        /** An ask about an experience recorded with no pain, rather than about a failed run. */
+        public boolean noPain() {
+            return OCCASION_NO_PAIN.equals(occasion);
         }
     }
 
@@ -292,7 +301,8 @@ public class PainRevelations {
         if (rows.isEmpty() || caller.agentId() == null
                 || !String.valueOf(rows.getFirst()[2]).equalsIgnoreCase(caller.agentId())) {
             throw new RefusedException("REQUEST_NOT_YOURS", 422, key + " is not a request addressed to you.",
-                    "Answer a PRR- request record_episode gave you.", "answersRequest");
+                    "Answer a PRR- request EdrakQi gave you (from edrak.record_episode, or raised in your session).",
+                    "answersRequest");
         }
         var row = rows.getFirst();
         var state = (String) row[1];
@@ -394,6 +404,67 @@ public class PainRevelations {
         return s == null ? "" : s.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * Asks an agent, in one of its sessions, to find the pain of an experience recorded with none (the owner's rule
+     * and its follow-up, 11 December 2026). Answered as any request is, with edrak.propose_pain and answersRequest;
+     * the answer places the pain in the experience, which lifts its hold. One open ask per experience per agent.
+     *
+     * @return the request's reference, or null when one is already open for this experience and agent
+     */
+    @Transactional
+    public String openForHeld(UUID experienceId, String experienceRef, long experienceVersion, String classification,
+                              String agentId, String agentClass, String sessionId) {
+        var open = jdbc.queryForObject("select count(*) from pain_revelation_request where experience_id = ?"
+                + " and agent_id = ? and occasion = 'NO_PAIN' and state = 'OPEN'", Long.class, experienceId, agentId);
+        if (open != null && open > 0) {
+            return null;
+        }
+        var now = clock.instant();
+        var id = UUID.randomUUID();
+        var n = jdbc.queryForObject("select nextval('pain_revelation_request_seq')", Long.class);
+        var ref = "PRR-%08d".formatted(n);
+        jdbc.update("""
+                        insert into pain_revelation_request (id, public_id, episode_id, experience_id, experience_ref,
+                            experience_version, agent_id, agent_class, session_public_id, classification, state,
+                            requested_at, lapses_at, occasion)
+                        values (?, ?, null, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, 'NO_PAIN')""",
+                id, ref, experienceId, experienceRef, experienceVersion, agentId, agentClass, sessionId, classification,
+                Timestamp.from(now), Timestamp.from(now.plus(lapsesAfter)));
+        var detail = new LinkedHashMap<String, Object>();
+        detail.put("occasion", OCCASION_NO_PAIN);
+        detail.put("experience", experienceRef);
+        detail.put("experienceVersion", experienceVersion);
+        detail.put("agent", agentId);
+        if (sessionId != null) {
+            detail.put("session", sessionId);
+        }
+        audit.recordAllowed(CallerIdentity.system("edrakqi"), ACTION_REQUESTED, OBJECT, id, ref, null, detail);
+        events.publishEvent(new Requested(ref, sessionId));
+        return ref;
+    }
+
+    /**
+     * Open asks about an experience whose pain is now on the record are SETTLED: another agent answered, or a person
+     * placed one. @return how many
+     */
+    @Transactional
+    public int settleFound() {
+        var now = clock.instant();
+        var settled = jdbc.query("""
+                        update pain_revelation_request r set state = 'SETTLED', settled_at = ?
+                        where r.occasion = 'NO_PAIN' and r.state = 'OPEN'
+                          and exists (select 1 from pain_relationship x where x.experience_id = r.experience_id
+                                      and x.state in ('PROPOSED', 'CONFIRMED'))
+                        returning id, public_id""",
+                (rs, i) -> new Object[]{rs.getObject(1, UUID.class), rs.getString(2)}, Timestamp.from(now));
+        var system = CallerIdentity.system("edrakqi");
+        for (var row : settled) {
+            audit.recordAllowed(system, ACTION_SETTLED, OBJECT, (UUID) row[0], (String) row[1], null,
+                    Map.of("why", "the experience's pain is on the record"));
+        }
+        return settled.size();
+    }
+
     /** Requests past their time are LAPSED. @return how many */
     @Transactional
     public int lapse() {
@@ -492,14 +563,14 @@ public class PainRevelations {
             select r.public_id, r.state, r.experience_ref, r.experience_version, r.terminal_step, r.failed_for,
                    r.what_went_wrong, e.public_id as episode, r.agent_id, r.agent_class, r.session_public_id,
                    r.classification, r.requested_at, r.lapses_at, r.answered_at, r.answered_pain_ref,
-                   r.answered_version, r.lapsed_at
-            from pain_revelation_request r join episode e on e.id = r.episode_id""";
+                   r.answered_version, r.lapsed_at, r.occasion
+            from pain_revelation_request r left join episode e on e.id = r.episode_id""";
 
     private static Request request(ResultSet rs, int n) throws SQLException {
         return new Request(rs.getString(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5),
                 rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10),
                 rs.getString(11), rs.getString(12), instant(rs, 13), instant(rs, 14), instant(rs, 15),
-                rs.getString(16), (Long) rs.getObject(17), instant(rs, 18), null, null);
+                rs.getString(16), (Long) rs.getObject(17), instant(rs, 18), null, null, rs.getString(19));
     }
 
     private static String instant(ResultSet rs, int column) throws SQLException {

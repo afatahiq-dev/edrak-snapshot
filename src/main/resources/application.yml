@@ -1313,6 +1313,14 @@ edrak:
     pain-first:
       required: ${EDRAK_EXPERIENCE_PAIN_FIRST_REQUIRED:true}
       link-composed: ${EDRAK_EXPERIENCE_PAIN_FIRST_LINK_COMPOSED:true}
+      # The follow-up (owner, 11 December 2026): every hour, each experience held for having no pain is asked about
+      # in Nawaar's and Labeeb's sessions of its area (a PRR- NO_PAIN request, at most asks-per-session-per-day to one
+      # session, asked again reask-after a lapse), and Helix is asked for pains met in experiences like it when it has
+      # suggested none (HeldExperiencePains).
+      ask-held: ${EDRAK_EXPERIENCE_PAIN_FIRST_ASK_HELD:true}
+      ask-every: ${EDRAK_EXPERIENCE_PAIN_FIRST_ASK_EVERY:PT1H}
+      asks-per-session-per-day: ${EDRAK_EXPERIENCE_PAIN_FIRST_ASKS_PER_SESSION_PER_DAY:3}
+      reask-after: ${EDRAK_EXPERIENCE_PAIN_FIRST_REASK_AFTER:P7D}
   persona:
     helix-suggests:
       enabled: ${EDRAK_PERSONA_HELIX_SUGGESTS:true}
