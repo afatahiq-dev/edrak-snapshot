@@ -36,9 +36,36 @@ public record ProposeExperienceCommand(
         Classification classification,
         LocalDate effectiveFrom,
         LocalDate effectiveTo,
-        String ownerFunction) {
+        String ownerFunction,
+        List<String> painRefs) {
+
+    /**
+     * Without the pains it is manufactured to remove: an experience proposed this way is refused unless the
+     * experience already has a live pain on the record ({@link PainFirst}, the owner's rule of 11 December 2026).
+     */
+    public ProposeExperienceCommand(String code, String name, String intent, String trigger, List<String> preconditions,
+                                    List<String> personaCodes, String desiredHumanOutcome,
+                                    String desiredBusinessOutcome, List<String> principleCodes,
+                                    Integer interactionBudget, List<String> capabilityRefs, List<String> patternCodes,
+                                    List<String> knowledgeRefs, List<String> domainCodes,
+                                    Classification classification, LocalDate effectiveFrom, LocalDate effectiveTo,
+                                    String ownerFunction) {
+        this(code, name, intent, trigger, preconditions, personaCodes, desiredHumanOutcome, desiredBusinessOutcome,
+                principleCodes, interactionBudget, capabilityRefs, patternCodes, knowledgeRefs, domainCodes,
+                classification, effectiveFrom, effectiveTo, ownerFunction, List.of());
+    }
+
+    /** The same proposal, naming the registered pains ({@code PAIN-}) it is manufactured to remove. */
+    public ProposeExperienceCommand withPainRefs(List<String> pains) {
+        return new ProposeExperienceCommand(code, name, intent, trigger, preconditions, personaCodes,
+                desiredHumanOutcome, desiredBusinessOutcome, principleCodes, interactionBudget, capabilityRefs,
+                patternCodes, knowledgeRefs, domainCodes, classification, effectiveFrom, effectiveTo, ownerFunction,
+                pains);
+    }
 
     public ProposeExperienceCommand {
+        painRefs = painRefs == null ? List.of() : painRefs.stream()
+                .filter(java.util.Objects::nonNull).map(String::strip).filter(r -> !r.isEmpty()).distinct().toList();
         preconditions = preconditions == null ? List.of() : List.copyOf(preconditions);
         personaCodes = personaCodes == null ? List.of() : List.copyOf(personaCodes);
         principleCodes = principleCodes == null ? List.of() : List.copyOf(principleCodes);
@@ -51,5 +78,21 @@ public record ProposeExperienceCommand(
             throw new IllegalArgumentException(
                     "An interaction budget cannot be negative; omit it if it is not yet known.");
         }
+    }
+
+    /**
+     * The record's own form, with the pains only when there are some: a tool call's replay compares this text, and a
+     * retry of a proposal made before pains were named must still be recognised as the same call.
+     */
+    @Override
+    public String toString() {
+        return "ProposeExperienceCommand[code=" + code + ", name=" + name + ", intent=" + intent + ", trigger=" + trigger
+                + ", preconditions=" + preconditions + ", personaCodes=" + personaCodes + ", desiredHumanOutcome="
+                + desiredHumanOutcome + ", desiredBusinessOutcome=" + desiredBusinessOutcome + ", principleCodes="
+                + principleCodes + ", interactionBudget=" + interactionBudget + ", capabilityRefs=" + capabilityRefs
+                + ", patternCodes=" + patternCodes + ", knowledgeRefs=" + knowledgeRefs + ", domainCodes=" + domainCodes
+                + ", classification=" + classification + ", effectiveFrom=" + effectiveFrom + ", effectiveTo="
+                + effectiveTo + ", ownerFunction=" + ownerFunction
+                + (painRefs.isEmpty() ? "" : ", painRefs=" + painRefs) + "]";
     }
 }

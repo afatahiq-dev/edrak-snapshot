@@ -1305,6 +1305,14 @@ edrak:
   # confirm but that names a persona nobody confirmed asks Helix for a definition
   # of it, once per persona version, filed as a PROPOSED version (EXTERNAL_AGENT,
   # 0.5). Hourly, the personas named by pains held so are asked about too.
+  # No experience without a pain: the owner's rule of 11 December 2026, "not to be violated". A version of an
+  # experience must name the registered pains (PAIN-) it removes, or belong to an experience with a live pain; a
+  # version with none, or its confirmation, is refused PAIN_REQUIRED (PainFirst). Only the test suite turns it off.
+  # link-composed: on start, link each composed experience to the core pain it was composed from (ComposedPainLinks).
+  experience:
+    pain-first:
+      required: ${EDRAK_EXPERIENCE_PAIN_FIRST_REQUIRED:true}
+      link-composed: ${EDRAK_EXPERIENCE_PAIN_FIRST_LINK_COMPOSED:true}
   persona:
     helix-suggests:
       enabled: ${EDRAK_PERSONA_HELIX_SUGGESTS:true}

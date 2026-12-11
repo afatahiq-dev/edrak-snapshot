@@ -482,8 +482,13 @@ public class NegotiationService {
         String refused = null;
         ExperienceVersion version = null;
         try {
+            // The pains the agreed draft was made from are the pains it removes: no experience without its pain
+            // (the owner's rule, 11 December 2026).
+            var from = composedFrom(row, draft);
+            var painRefs = from == null ? List.<String>of()
+                    : from.stream().filter(r -> r != null && r.startsWith("PAIN-")).toList();
             version = own.execute(status -> lifecycle.proposeNegotiated(row.experienceRef(),
-                    command(row, draft), composedFrom(row, draft), row.publicId(), system));
+                    command(row, draft).withPainRefs(painRefs), from, row.publicId(), system));
         } catch (RuntimeException failure) {
             refused = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
             log.warn("{}: the agreed draft was not proposed: {}", ref, refused);

@@ -797,7 +797,8 @@ public class EdrakMcpTools {
             description = """
                     Propose how the enterprise should treat someone: what it is for, who it \
                     serves, what begins it, what the person should be left with and what the \
-                    business gets. The result is always PROPOSED and never becomes the \
+                    business gets. Nothing before the pain: name the registered pains (PAIN-) it \
+                    removes in painRefs, or it is refused PAIN_REQUIRED. The result is always PROPOSED and never becomes the \
                     enterprise's answer without an authority confirming it — an experience \
                     states how a person will be treated, and that is not an agent's decision. \
                     Name the personas: an experience serving nobody cannot be confirmed, and \
@@ -836,6 +837,12 @@ public class EdrakMcpTools {
                     + "Required, and each must name a persona that is already defined; an experience that "
                     + "serves nobody in particular cannot be confirmed.", required = true)
             List<String> personaCodes,
+            @McpToolParam(description = "The registered pains this experience is manufactured to remove, by "
+                    + "PAIN- reference, e.g. [\"PAIN-00002074\"]. Required: EdrakQi manufactures no experience before "
+                    + "its pain is on the record. Register the pain first in the person's words (edrak.propose_pain) "
+                    + "and name it here; a new version of an experience that already has a pain may leave it out. "
+                    + "Refused PAIN_REQUIRED otherwise.", required = false)
+            List<String> painRefs,
             @McpToolParam(description = "Domain codes — governed areas of ISC's work, e.g. [\"merchant\", "
                     + "\"onboarding\"]. Others in use today: pension, equipment-rental, fmcg-distribution, "
                     + "food-surplus, health-consultation, kyc, aml, utility-bills. A code that is not a "
@@ -902,7 +909,7 @@ public class EdrakMcpTools {
                 desiredHumanOutcome, desiredBusinessOutcome, principleCodes,
                 interactionBudget, capabilityRefs, patternCodes, knowledgeRefs,
                 domainCodes, classification,
-                null, null, caller.function());
+                null, null, caller.function(), painRefs);
         // Ruling R-C (2026-10-01): the act carries the conversation it was
         // performed in, so its confirmation is raised there and nowhere else.
         if (inspiredBy != null && !inspiredBy.isBlank()) {

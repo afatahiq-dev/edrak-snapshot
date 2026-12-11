@@ -408,6 +408,7 @@ public class GlobalExceptionHandler {
             com.isc.edrak.session.IllegalSessionTransitionException.class,
             IllegalIngestionTransitionException.class, IllegalProposalTransitionException.class,
             IllegalRelationshipTransitionException.class, UnresolvedPersonaException.class,
+            com.isc.edrak.experience.PainFirst.PainRequiredException.class,
             com.isc.edrak.provenance.UnresolvedEvidenceException.class,
             UndefinedOutcomeException.class})
     public ResponseEntity<ApiError> handleIllegalTransition(RuntimeException exception) {

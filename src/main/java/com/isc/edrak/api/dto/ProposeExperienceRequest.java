@@ -33,12 +33,14 @@ public record ProposeExperienceRequest(
         Classification classification,
         LocalDate effectiveFrom,
         LocalDate effectiveTo,
-        String ownerFunction) {
+        String ownerFunction,
+        // The registered pains (PAIN-) it is manufactured to remove: required for a new experience (11 December 2026).
+        List<String> painRefs) {
 
     public ProposeExperienceCommand toCommand() {
         return new ProposeExperienceCommand(code, name, intent, trigger, preconditions,
                 personaCodes, desiredHumanOutcome, desiredBusinessOutcome, principleCodes,
                 interactionBudget, capabilityRefs, patternCodes, knowledgeRefs, domainCodes,
-                classification, effectiveFrom, effectiveTo, ownerFunction);
+                classification, effectiveFrom, effectiveTo, ownerFunction, painRefs);
     }
 }

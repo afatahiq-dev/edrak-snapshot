@@ -373,9 +373,15 @@ public class KernelComposer {
 
         return tx.execute(s -> {
             var ref = nextRef();
-            var version = experiences.proposeComposed(command, List.copyOf(new LinkedHashSet<>(recordRefs)), ref,
+            // The core pain it was composed from is linked whether or not a journey step removes it yet: on 11 December
+            // 14 composed experiences had no pain on the record because only placed pains were tied.
+            var version = experiences.proposeComposed(command.withPainRefs(List.of(core.ref())),
+                    List.copyOf(new LinkedHashSet<>(recordRefs)), ref,
                     caller);
             var experienceRef = version.getExperience().getPublicId();
+            // The core pain's link is already made with the version; written out so tie() reads it and does not
+            // propose it twice.
+            entities.flush();
             for (var pain : removedBy.keySet()) {
                 tie(pain, experienceRef, ref, caller);
             }

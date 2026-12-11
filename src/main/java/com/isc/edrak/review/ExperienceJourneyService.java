@@ -705,8 +705,11 @@ public class ExperienceJourneyService {
                                     kv.getCreatedAt().toString(), null)),
                             () -> painItems.add(new Item(ref, ref, "UNKNOWN", null, null, "not found")));
         }
-        if (painItems.isEmpty()) {
-            painMissing.add("no pain and no knowledge cited: the pain is not on the record in anyone's words");
+        // Knowledge it rests on is not a pain (the owner's rule, 11 December 2026): the facet is covered only by a pain
+        // on the record, linked to this experience or carried by the version.
+        if (records.painItems().isEmpty()) {
+            painMissing.add("no pain on the record: EdrakQi manufactures no experience before its pain is found, "
+                    + "registered and linked");
         }
         stages.add(stage("pain", painItems, painMissing, List.of()));
         scoreOf++; if (painMissing.isEmpty()) score++;

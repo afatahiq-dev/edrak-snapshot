@@ -147,7 +147,7 @@ public class ExperienceLifecycleService {
                 publicIdSequence.nextExperiencePublicId(), command.code(), caller.subject(), now));
         var version = new ExperienceVersion(experience, 1L, command, null, caller.subject(), now);
         version.suggestedBy(suggestion);
-        return persist(experience, version, caller);
+        return persist(experience, version, caller, command.painRefs());
     }
 
     /**
@@ -191,7 +191,7 @@ public class ExperienceLifecycleService {
         }
         candidate.negotiatedIn(negotiationRef);
         candidate.composedFrom(recordRefs);
-        return persist(experience, candidate, caller);
+        return persist(experience, candidate, caller, command.painRefs());
     }
 
     /**
@@ -227,7 +227,7 @@ public class ExperienceLifecycleService {
         }
         candidate.composedIn(compositionRef);
         candidate.composedFrom(recordRefs);
-        return persist(experience, candidate, caller);
+        return persist(experience, candidate, caller, command.painRefs());
     }
 
     /**
@@ -263,7 +263,7 @@ public class ExperienceLifecycleService {
         var candidate = new ExperienceVersion(experience, nextVersion, command, named, caller.subject(),
                 clock.instant());
         inheritedSuggestion(experience.getId()).ifPresent(candidate::suggestedBy);
-        return persist(experience, candidate, caller);
+        return persist(experience, candidate, caller, command.painRefs());
     }
 
     /**
@@ -328,7 +328,7 @@ public class ExperienceLifecycleService {
         var candidate = new ExperienceVersion(experience, nextVersion, command, incumbent, caller.subject(),
                 clock.instant());
         inheritedSuggestion(experience.getId()).ifPresent(candidate::suggestedBy);
-        return persist(experience, candidate, caller);
+        return persist(experience, candidate, caller, command.painRefs());
     }
 
     /**
@@ -352,7 +352,7 @@ public class ExperienceLifecycleService {
             candidate.composedFrom(recordRefs);
         }
         inheritedSuggestion(experience.getId()).ifPresent(candidate::suggestedBy);
-        return persist(experience, candidate, caller);
+        return persist(experience, candidate, caller, command.painRefs());
     }
 
     /**
@@ -374,6 +374,14 @@ public class ExperienceLifecycleService {
                 .max(java.util.Comparator.comparingLong(ExperienceVersion::getVersion))
                 .filter(v -> v.getOrigin() == ExperienceOrigin.EXTERNAL_AGENT && v.getOriginRef() != null)
                 .map(v -> new com.isc.edrak.common.ExternalSuggestion(v.getOriginRef()));
+    }
+
+    /** No experience without a pain (11 December 2026); absent only where no context wires it. */
+    private PainFirst painFirst;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPainFirst(PainFirst painFirst) {
+        this.painFirst = painFirst;
     }
 
     /** A person never decides their own proposal (1 November 2026); absent only where no context wires it. */
@@ -456,6 +464,10 @@ public class ExperienceLifecycleService {
         // be refused on personas anyway.
         requireResolvablePersonas(candidate, caller);
         requireResolvableCapabilities(candidate, caller);
+        // Held until its pain is found: no experience is confirmed with no pain on the record (11 December 2026).
+        if (painFirst != null) {
+            painFirst.requireForConfirm(candidate.getExperience());
+        }
 
         var unresolved = citations.unresolvedFor(ObjectSourceRef.EXPERIENCE_VERSION, candidate.getId());
         var quotes = unresolved.stream().map(ObjectSourceRef::getQuote)
@@ -692,11 +704,16 @@ public class ExperienceLifecycleService {
                                               ProposeExperienceCommand command,
                                               CallerIdentity caller, java.time.Instant now) {
         return persist(experience, new ExperienceVersion(
-                experience, version, command, supersedes, caller.subject(), now), caller);
+                experience, version, command, supersedes, caller.subject(), now), caller, command.painRefs());
     }
 
-    private ExperienceVersion persist(Experience experience, ExperienceVersion candidate, CallerIdentity caller) {
+    private ExperienceVersion persist(Experience experience, ExperienceVersion candidate, CallerIdentity caller,
+                                      List<String> painRefs) {
         var saved = versionRepository.save(candidate);
+        // No experience without a pain (the owner's rule, 11 December 2026): refused here, before it is announced.
+        if (painFirst != null) {
+            painFirst.require(experience, saved, painRefs, caller);
+        }
         var detail = new HashMap<String, Object>();
         detail.put("code", experience.getCode());
         detail.put("classification", saved.getClassification().name());

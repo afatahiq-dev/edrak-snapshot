@@ -293,11 +293,24 @@ public class EnrichmentService {
      * area must be one ISC governs; the words are theirs, sent fenced as
      * quoted data. Returns PENDING (or FAILED, queue full) at once.
      */
+    /** No experience without a pain (11 December 2026); absent only where no context wires it. */
+    private com.isc.edrak.experience.PainFirst painFirst;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPainFirst(com.isc.edrak.experience.PainFirst painFirst) {
+        this.painFirst = painFirst;
+    }
+
     public Result manufacture(Idea idea, CallerIdentity caller) {
         if (idea == null) {
             throw new IllegalArgumentException("A draft needs at least a name and an area.");
         }
         requireProposeScope(caller, Map.of("area", String.valueOf(idea.areaCode())));
+        // An idea is not a pain: EdrakQi manufactures no experience before its pain is on the record (the owner's
+        // rule, 11 December 2026). Never used on production; held shut while the rule holds.
+        if (painFirst != null && painFirst.required()) {
+            throw new com.isc.edrak.experience.PainFirst.PainRequiredException(null, null);
+        }
         var name = required(idea.name(), "name", NAME_CHARS);
         var area = required(idea.areaCode(), "areaCode", 64);
         var intent = optional(idea.intent(), "intent", INTENT_CHARS);

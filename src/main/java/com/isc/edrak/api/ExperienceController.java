@@ -49,6 +49,23 @@ public class ExperienceController {
         this.callerResolver = callerResolver;
     }
 
+    /** No experience without a pain (11 December 2026); absent only where no context wires it. */
+    private com.isc.edrak.experience.PainFirst painFirst;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setPainFirst(com.isc.edrak.experience.PainFirst painFirst) {
+        this.painFirst = painFirst;
+    }
+
+    /**
+     * The live experiences with no pain on the record (the owner's rule, 11 December 2026): held until their pain is
+     * found. Public ids only, of the experiences this reader may see.
+     */
+    @GetMapping("/without-pain")
+    public List<String> withoutPain() {
+        return painFirst == null ? List.of() : painFirst.withoutPain(callerResolver.current());
+    }
+
     /**
      * Proposes an experience. Proposing against an existing code adds a version
      * to that experience rather than creating a rival one.
